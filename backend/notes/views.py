@@ -39,6 +39,8 @@ import uuid
 from datetime import date, timedelta
 from pathlib import Path
 
+from ai.tagging import start_note_ai_tagging, upsert_note_ai_tags
+
 from django.conf import settings
 from django.http import FileResponse, HttpResponse, JsonResponse
 from django.views.decorators.clickjacking import xframe_options_exempt
@@ -413,6 +415,12 @@ def upload_note(request):
                 # commit() makes the INSERT and rank updates permanent together.
                 conn.commit()
                 shutil.rmtree(upload_dir, ignore_errors=True)
+
+            if file_type == 'pdf':
+                start_note_ai_tagging(note_id, str(final_path))
+            else:
+                upsert_note_ai_tags(note_id, status='skipped', tags=[])
+
             return JsonResponse(
                 {
                     'status': 'success',
@@ -534,6 +542,12 @@ def upload_note(request):
                 recalculate_user_rank(uploader_id, cursor=insert_cursor, rebuild=False)
                 rebuild_rank_positions(insert_cursor)
             conn.commit()
+
+            if file_type == 'pdf':
+                start_note_ai_tagging(note_id, os.path.normpath(os.path.join(settings.BASE_DIR, file_path)))
+            else:
+                upsert_note_ai_tags(note_id, status='skipped', tags=[])
+
             return JsonResponse({'status': 'success', 'message': 'Note uploaded successfully'}, status=201)
     except Exception as e:
         conn.rollback()
@@ -721,10 +735,12 @@ def get_notes(request):
                 n.id, n.title, n.description, n.type, n.intake, n.section,
                 n.rating_avg, n.rating_count, n.created_at, n.review_status,
                 u.full_name as uploader_name, u.avatar, r.comment as review_comment,
-                n.file_type, n.view_count, n.uploader_id
+                n.file_type, n.view_count, n.uploader_id,
+                t.tags as ai_tags, t.status as ai_tag_status
             from notes n
             left join users u on n.uploader_id = u.id
             left join reviews r on n.id = r.note_id
+            left join note_ai_tags t on t.note_id = n.id
             where u.id = %s
             order by n.created_at desc
             """,
@@ -749,10 +765,17 @@ def get_notes(request):
         # e.g. note = (12, "DS Ch1", "desc", "note", "49", "3", Decimal("4.50"),
         #              8, datetime(...), "approved", "Rahim", "7.png",
         #              None, "pdf", 214, 7)
-        response_data = {
-            'status': 'success',
-            'notes': [
-                {
+        notes_payload = []
+        for note in notes:
+            ai_tags = note[16]
+            if isinstance(ai_tags, str):
+                try:
+                    ai_tags = json.loads(ai_tags)
+                except Exception:
+                    ai_tags = []
+            if not isinstance(ai_tags, list):
+                ai_tags = []
+            notes_payload.append({
                     'id': note[0],
                     'title': note[1],
                     'description': note[2],
@@ -772,8 +795,13 @@ def get_notes(request):
                     'file_url': request.build_absolute_uri(
                         f"/notes/{note[0]}/file/"
                     ),
-                } for note in notes
-            ]
+                    'ai_tags': ai_tags,
+                    'ai_tag_status': note[17] or 'skipped',
+                })
+
+        response_data = {
+            'status': 'success',
+            'notes': notes_payload,
         }
     except Exception as e:
         # ! cursor and conn are never closed on this path (leak).
@@ -819,10 +847,12 @@ def note_detail(request, note_id):
             SELECT n.id, n.title, n.description, n.type, n.intake, n.section,
                     n.rating_avg, n.rating_count, n.created_at, n.review_status,
                     n.uploader_id, u.full_name AS uploader_name, u.avatar,
-                    n.course_id, c.code AS course_code, n.file_type, n.view_count
+                    n.course_id, c.code AS course_code, n.file_type, n.view_count,
+                    t.subject, t.summary, t.tags, t.status
             FROM notes n
             LEFT JOIN users u ON n.uploader_id = u.id
             LEFT JOIN courses c ON n.course_id = c.id
+            LEFT JOIN note_ai_tags t ON t.note_id = n.id
             WHERE n.id = %s
             """,
             (note_id,),
@@ -843,7 +873,16 @@ def note_detail(request, note_id):
         id_, title, description, type_, intake, section,
         rating_avg, rating_count, created_at, review_status,
         uploader_id, uploader_name, uploader_avatar, course_id, course_code, file_type, view_count,
+        ai_subject, ai_summary, ai_tags, ai_tag_status,
     ) = row
+
+    if isinstance(ai_tags, str):
+        try:
+            ai_tags = json.loads(ai_tags)
+        except json.JSONDecodeError:
+            ai_tags = []
+    if not isinstance(ai_tags, list):
+        ai_tags = []
 
     # Pending notes are only visible to their uploader, teachers and admins.
     if review_status != 'approved':
@@ -917,6 +956,10 @@ def note_detail(request, note_id):
                 'my_rating': my_rating,
                 'file_type': file_type,
                 'file_url': request.build_absolute_uri(f"/notes/{id_}/file/"),
+                'ai_subject': ai_subject,
+                'ai_summary': ai_summary,
+                'ai_tags': ai_tags,
+                'ai_tag_status': ai_tag_status or 'skipped',
             },
         },
         status=200,
@@ -1718,6 +1761,12 @@ def note_update(request, note_id):
                 except OSError:
                     pass
         conn.close()
+
+    if file_replaced and new_file_relative:
+        if new_file_type == 'pdf' and final_path is not None:
+            start_note_ai_tagging(note_id, str(final_path))
+        else:
+            upsert_note_ai_tags(note_id, status='skipped', tags=[])
 
     if file_replaced and old_file and old_file != new_file_relative:
         absolute_path = note_absolute_path(old_file)

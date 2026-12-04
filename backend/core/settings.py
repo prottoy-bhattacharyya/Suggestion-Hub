@@ -89,6 +89,7 @@ INSTALLED_APPS = [
     'rankings',
     'notifications',
     'social',
+    'ai',
 ]
 
 MIDDLEWARE = [

@@ -19,6 +19,10 @@ export type Note = {
   uploader_avatar_url?: string | null;
   file_url?: string | null;
   file_type?: "pdf" | "video";
+  ai_tags?: string[] | null;
+  ai_tag_status?: string | null;
+  ai_subject?: string | null;
+  ai_summary?: string | null;
 };
 
 function shortDescription(description: string, wordLimit = 20) {
@@ -173,6 +177,21 @@ export function NoteCard({ note }: { note: Note }) {
             <p className="mt-1 text-sm text-muted-foreground">
               {shortDescription(note.description)}
             </p>
+          )}
+
+          {note.ai_tags && note.ai_tags.length > 0 && (
+            <div className="mt-3 flex flex-wrap gap-1.5">
+              {note.ai_tags.slice(0, 4).map((tag) => (
+                <span key={tag} className="rounded-full bg-primary/8 px-2.5 py-1 text-[10px] font-medium text-primary">
+                  {tag}
+                </span>
+              ))}
+              {note.ai_tags.length > 4 && (
+                <span className="rounded-full bg-muted px-2.5 py-1 text-[10px] font-medium text-muted-foreground">
+                  +{note.ai_tags.length - 4}
+                </span>
+              )}
+            </div>
           )}
 
           <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted-foreground">

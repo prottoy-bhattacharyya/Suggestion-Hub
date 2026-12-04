@@ -105,6 +105,10 @@ type NoteDetail = {
   my_rating: number;
   file_url: string;
   file_type?: "pdf" | "video";
+  ai_subject?: string | null;
+  ai_summary?: string | null;
+  ai_tags?: string[] | null;
+  ai_tag_status?: "pending" | "ready" | "failed" | "skipped" | string | null;
 };
 
 type ViewResponse = {
@@ -917,6 +921,31 @@ function PdfPage() {
                 {note.description}
               </p>
             )}
+
+            {(note.ai_tag_status === "ready" && ((note.ai_tags && note.ai_tags.length > 0) || note.ai_subject || note.ai_summary)) || note.ai_tag_status === "pending" ? (
+              <div className="relative mt-5 rounded-2xl border border-border/60 bg-background/60 p-4">
+                <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+                  <Sparkles className="h-3.5 w-3.5 text-primary" />
+                  AI tags
+                  {note.ai_tag_status === "pending" && <span className="font-normal normal-case tracking-normal">(generating...)</span>}
+                </div>
+                {note.ai_subject && (
+                  <p className="mt-2 text-sm font-medium text-foreground">{note.ai_subject}</p>
+                )}
+                {note.ai_summary && (
+                  <p className="mt-1 text-sm leading-relaxed text-muted-foreground">{note.ai_summary}</p>
+                )}
+                {note.ai_tags && note.ai_tags.length > 0 && (
+                  <div className="mt-3 flex flex-wrap gap-1.5">
+                    {note.ai_tags.map((tag) => (
+                      <span key={tag} className="rounded-full bg-primary/8 px-2.5 py-1 text-[10px] font-medium text-primary">
+                        {tag}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ) : null}
 
             {/* Rating summary */}
             <div className="relative mt-5 flex items-center gap-3">

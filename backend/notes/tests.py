@@ -110,6 +110,49 @@ class NoteDeleteTests(TransactionTestCase):
         )
         return cursor.lastrowid
 
+    def test_single_request_upload_creates_teacher_notification_and_starts_ai_tagging(self):
+        teacher_id = self.create_user("teacher", "tagteacher")
+        connection = get_db_connection()
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    "INSERT INTO teacher_courses (teacher_id, course_id) VALUES (%s, %s)",
+                    (teacher_id, self.course_id),
+                )
+            connection.commit()
+        finally:
+            connection.close()
+
+        self.set_session_user(self.owner_id)
+        content = f"%PDF-1.4 ai tag upload {uuid.uuid4().hex}\n".encode()
+        with patch("notes.views.start_note_ai_tagging") as start_tagging, patch("notes.views.upsert_note_ai_tags") as upsert_tags:
+            response = self.client.post(
+                "/notes/upload/",
+                {
+                    "title": "AI Tagged Note",
+                    "description": "Tag me",
+                    "type": "note",
+                    "intake": "49",
+                    "section": "A",
+                    "course_id": str(self.course_id),
+                    "file": SimpleUploadedFile("tag.pdf", content, content_type="application/pdf"),
+                },
+            )
+
+        self.assertEqual(response.status_code, 201)
+        connection = get_db_connection()
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT id FROM notes WHERE title = %s ORDER BY id DESC LIMIT 1", ("AI Tagged Note",))
+                note_id = cursor.fetchone()[0]
+                cursor.execute("SELECT COUNT(*) FROM notifications WHERE user_id=%s AND type='new_pending_note' AND note_id=%s", (teacher_id, note_id))
+                self.assertEqual(cursor.fetchone()[0], 1)
+        finally:
+            connection.close()
+        start_tagging.assert_called_once()
+        self.assertEqual(start_tagging.call_args.args[0], note_id)
+        upsert_tags.assert_not_called()
+
     def set_session_user(self, user_id):
         session = self.client.session
         session["user"] = {
@@ -485,18 +528,22 @@ class NoteUpdateTests(TransactionTestCase):
         content = f"fake video bytes for update test {uuid.uuid4().hex}".encode()
         new_hash = hashlib.sha256(content).hexdigest()
 
-        response = self.post_update(
-            self.note_id,
-            uploaded_file=SimpleUploadedFile(
-                "replacement.mp4", content, content_type="video/mp4"
-            ),
-        )
+        with patch("notes.views.upsert_note_ai_tags") as upsert_tags:
+            response = self.post_update(
+                self.note_id,
+                uploaded_file=SimpleUploadedFile(
+                    "replacement.mp4", content, content_type="video/mp4"
+                ),
+            )
 
         self.assertEqual(response.status_code, 200)
         values = self.note_values(self.note_id)
         self.assertEqual(values[6], f"uploaded_notes/{self.note_id}-{new_hash[:16]}.mp4")
         self.assertEqual(values[7], "video")
         self.assertEqual(values[8], new_hash)
+        upsert_tags.assert_called_once()
+        self.assertEqual(upsert_tags.call_args.args, (self.note_id,))
+        self.assertEqual(upsert_tags.call_args.kwargs.get("status"), "skipped")
 
     def test_same_file_hash_keeps_existing_file(self):
         self.set_session_user(self.owner_id)

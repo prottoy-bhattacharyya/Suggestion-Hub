@@ -1,3 +1,4 @@
+import json
 """
 Feed endpoints
 ==============
@@ -245,6 +246,15 @@ def _serialize_note(request, row):
     image_url = avatar_url(request, row["uploader_id"], row.get("avatar"))
     created_at = row.get("created_at")
 
+    ai_tags = row.get("ai_tags")
+    if isinstance(ai_tags, str):
+        try:
+            ai_tags = json.loads(ai_tags)
+        except Exception:
+            ai_tags = []
+    if not isinstance(ai_tags, list):
+        ai_tags = []
+
     return {
         "id": row["id"],
         "title": row["title"],
@@ -264,6 +274,8 @@ def _serialize_note(request, row):
         "avatar_url": image_url,
         "uploader_avatar_url": image_url,
         "file_type": row.get("file_type"),
+        "ai_tags": ai_tags,
+        "ai_tag_status": row.get("ai_tag_status") or "skipped",
         # build_absolute_uri adds scheme + host, e.g.
         # "/notes/12/file/" -> "http://localhost:8000/notes/12/file/"
         "file_url": request.build_absolute_uri(f"/notes/{row['id']}/file/"),
@@ -358,7 +370,8 @@ def _feed_response(request, base_from, base_where, base_params, message):
                     n.type, n.intake, COALESCE(n.section, '') AS section,
                     n.rating_avg, n.rating_count, n.created_at, n.review_status,
                     n.uploader_id, c.code AS course_code, c.title AS course_name, 
-                    u.full_name AS uploader_name, u.avatar, n.file_type
+                    u.full_name AS uploader_name, u.avatar, n.file_type,
+                    t.tags AS ai_tags, t.status AS ai_tag_status
                 {base_from}
                 WHERE {where_sql}
                 ORDER BY {order_sql}
@@ -371,7 +384,7 @@ def _feed_response(request, base_from, base_where, base_params, message):
             # ---- 5. Queries 3-7: values for the filter dropdowns --------
             # For each filterable column, list its distinct values so the
             # frontend can draw the checkboxes, e.g.
-            #   {"courses": ["CSE101", "CSE201"], "types": ["note", "suggestion"], ...}
+            #   {"courses": [{"code": "CSE101", "name": "Intro to CSE"}], "types": ["note", "suggestion"], ...}
             #
             # IMPORTANT: these use base_where only, NOT the user's filters.
             # So choosing "CSE101" does not make the other courses vanish from
@@ -383,8 +396,22 @@ def _feed_response(request, base_from, base_where, base_params, message):
             # including "load more". If it becomes slow, fetch the options only
             # when offset == 0, or cache them.
             filter_options = {}
+            cursor.execute(
+                f"""
+                SELECT DISTINCT c.code AS code, c.title AS name
+                {base_from}
+                WHERE {base_where} AND c.code IS NOT NULL AND c.code <> ''
+                ORDER BY name, code
+                """,
+                base_params,
+            )
+            filter_options["courses"] = [
+                {"code": row["code"], "name": row.get("name") or row["code"]}
+                for row in cursor.fetchall()
+                if row.get("code")
+            ]
+
             for key, expression in (
-                ("courses", "c.code AS value"),
                 ("types", "n.type AS value"),
                 ("intakes", "n.intake AS value"),
                 ("sections", "n.section AS value"),
@@ -472,6 +499,7 @@ def feeds(request):
         FROM notes n
         LEFT JOIN users u ON n.uploader_id = u.id
         LEFT JOIN courses c ON n.course_id = c.id
+        LEFT JOIN note_ai_tags t ON n.id = t.note_id
         """,
         # Only notes a teacher has approved are public. Pending and rejected
         # notes never appear in any feed.
@@ -516,6 +544,7 @@ def get_feeds_by_following(request):
         FROM notes n
         JOIN users u ON n.uploader_id = u.id
         LEFT JOIN courses c ON n.course_id = c.id
+        LEFT JOIN note_ai_tags t ON n.id = t.note_id
         """,
         """
         u.id IN (SELECT following_id FROM follows WHERE follower_id = %s)

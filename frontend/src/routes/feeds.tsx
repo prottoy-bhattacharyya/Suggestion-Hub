@@ -73,8 +73,10 @@ type FeedNote = Note & {
   file_type?: FileType;
 };
 
+type CourseOption = { code: string; name: string };
+
 type FilterOptions = {
-  courses: string[];
+  courses: CourseOption[];
   types: string[];
   intakes: string[];
   sections: string[];
@@ -310,6 +312,10 @@ function Feed() {
   const courses = filterOptions.courses;
   const types = filterOptions.types;
   const intakes = filterOptions.intakes;
+  const courseNameByCode = useMemo(
+    () => new Map(courses.map((course) => [course.code, course.name])),
+    [courses],
+  );
   const sections = useMemo(
     () => [...filterOptions.sections].sort((a, b) => Number(a) - Number(b)),
     [filterOptions.sections],
@@ -356,7 +362,7 @@ function Feed() {
   // Active filter chips
   const activeChips: { label: string; remove: () => void }[] = [
     ...selectedCourses.map((v) => ({
-      label: v,
+      label: courseNameByCode.get(v) ?? v,
       remove: () => toggleFilter(v, selectedCourses, setSelectedCourses),
     })),
 
@@ -390,6 +396,8 @@ function Feed() {
       : []),
   ];
 
+  type FilterOption = { value: string; label: string };
+
   // Reusable filter group
   const FilterGroup = ({
     title,
@@ -398,7 +406,7 @@ function Feed() {
     setSelected,
   }: {
     title: string;
-    options: string[];
+    options: FilterOption[];
     selected: string[];
     setSelected: Dispatch<SetStateAction<string[]>>;
   }) => (
@@ -420,14 +428,14 @@ function Feed() {
       ) : (
         <div className="flex max-h-40 flex-wrap gap-1.5 overflow-y-auto pr-1">
           {options.map((option) => {
-            const active = selected.includes(option);
+            const active = selected.includes(option.value);
 
             return (
               <button
-                key={option}
+                key={option.value}
                 type="button"
                 aria-pressed={active}
-                onClick={() => toggleFilter(option, selected, setSelected)}
+                onClick={() => toggleFilter(option.value, selected, setSelected)}
                 className={`inline-flex items-center gap-1 rounded-full border px-3 py-1 text-xs font-medium transition-all duration-200 ${
                   active
                     ? "border-primary bg-primary text-primary-foreground shadow-sm"
@@ -435,7 +443,7 @@ function Feed() {
                 }`}
               >
                 {active && <Check className="h-3 w-3" />}
-                {option}
+                {option.label}
               </button>
             );
           })}
@@ -754,7 +762,7 @@ function Feed() {
             showFilters
               ? "fixed inset-y-0 right-0 z-[60] block h-full w-[85%] max-w-sm overflow-y-auto"
               : "hidden"
-          } space-y-5 rounded-l-3xl border border-border/60 bg-card p-6 shadow-xl shadow-primary/5 backdrop-blur lg:sticky lg:top-24 lg:z-auto lg:block lg:h-auto lg:w-auto lg:max-w-none lg:overflow-visible lg:rounded-3xl lg:bg-card/80`}
+          } space-y-5 rounded-l-3xl border border-border/60 bg-card p-6 shadow-xl shadow-primary/5 backdrop-blur lg:sticky lg:top-24 lg:z-auto lg:block lg:max-h-[calc(100vh-7rem)] lg:w-auto lg:max-w-none lg:overflow-y-auto lg:rounded-3xl lg:bg-card/80`}
         >
           <div className="flex items-center justify-between">
             <h2 className="flex items-center gap-2 text-base font-semibold tracking-tight">
@@ -923,7 +931,7 @@ function Feed() {
           {/* Course filter */}
           <FilterGroup
             title="Course"
-            options={courses}
+            options={courses.map((course) => ({ value: course.code, label: course.name || course.code }))}
             selected={selectedCourses}
             setSelected={setSelectedCourses}
           />
@@ -931,7 +939,7 @@ function Feed() {
           {/* Note type filter */}
           <FilterGroup
             title="Type"
-            options={types}
+            options={types.map((value) => ({ value, label: value }))}
             selected={selectedTypes}
             setSelected={setSelectedTypes}
           />
@@ -939,7 +947,7 @@ function Feed() {
           {/* Intake filter */}
           <FilterGroup
             title="Intake"
-            options={intakes}
+            options={intakes.map((value) => ({ value, label: value }))}
             selected={selectedIntakes}
             setSelected={setSelectedIntakes}
           />
@@ -947,7 +955,7 @@ function Feed() {
           {/* Section filter */}
           <FilterGroup
             title="Section"
-            options={sections}
+            options={sections.map((value) => ({ value, label: value }))}
             selected={selectedSections}
             setSelected={setSelectedSections}
           />

@@ -259,6 +259,7 @@ def _serialize_note(request, row):
         "review_status": row.get("review_status"),
         "uploader_id": row["uploader_id"],
         "course_code": row.get("course_code") or "",
+        "course_name": row.get("course_name") or "",
         "uploader_name": row.get("uploader_name"),
         "avatar_url": image_url,
         "uploader_avatar_url": image_url,
@@ -356,8 +357,8 @@ def _feed_response(request, base_from, base_where, base_params, message):
                     n.id, n.title, COALESCE(n.description, '') AS description,
                     n.type, n.intake, COALESCE(n.section, '') AS section,
                     n.rating_avg, n.rating_count, n.created_at, n.review_status,
-                    n.uploader_id, c.code AS course_code, u.full_name AS uploader_name,
-                    u.avatar, n.file_type
+                    n.uploader_id, c.code AS course_code, c.title AS course_name, 
+                    u.full_name AS uploader_name, u.avatar, n.file_type
                 {base_from}
                 WHERE {where_sql}
                 ORDER BY {order_sql}

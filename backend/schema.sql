@@ -243,8 +243,9 @@ CREATE TABLE IF NOT EXISTS notifications (
   id          INT UNSIGNED NOT NULL AUTO_INCREMENT,
   user_id     INT UNSIGNED NOT NULL,                 -- recipient
   type        ENUM('new_pending_note','note_approved','note_rejected',
-                   'followed_user_upload') NOT NULL,
+                   'followed_user_upload','rank_updated') NOT NULL,
   note_id     INT UNSIGNED NULL,
+  message     VARCHAR(255) NULL,
   is_read     TINYINT(1)   NOT NULL DEFAULT 0,
   created_at  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (id),

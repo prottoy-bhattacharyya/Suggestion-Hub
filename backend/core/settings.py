@@ -87,6 +87,8 @@ INSTALLED_APPS = [
     'corsheaders',
     'hub',
     'rankings',
+    'notifications',
+    'social',
 ]
 
 MIDDLEWARE = [

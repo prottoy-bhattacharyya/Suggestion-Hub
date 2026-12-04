@@ -306,18 +306,19 @@ function UpdateNotePage() {
             )}
           </div>
 
-          <div>
+                    <div>
             <label htmlFor="intake" className={labelClass}>
               Intake
             </label>
             <input
               id="intake"
               className={fieldClass}
-              inputMode="numeric"
               value={intake}
               onChange={(event) => setIntake(event.target.value)}
-              required
+              maxLength={10}
+              placeholder="e.g. 49"
               disabled={saving}
+              required
             />
           </div>
 

@@ -82,7 +82,8 @@ def me(request):
             {
                 "status": "failed",
                 "loggedIn": False,
-            }
+            },
+            status=401
         )
     with get_db_connection() as conn:
         cursor = conn.cursor(dictionary=True)
@@ -104,7 +105,8 @@ def me(request):
                     "status": "failed",
                     "loggedIn": False,
                     "message": "User not found.",
-                }
+                },
+                status=404
             )
 
     
@@ -157,7 +159,8 @@ def me(request):
         {
             "status": "failed",
             "loggedIn": False,
-        }
+        },
+        status=401
     )
 
 def login(request):

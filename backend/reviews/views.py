@@ -2,6 +2,7 @@ import json
 from django.http import JsonResponse
 from django.shortcuts import render
 from core.utils import avatar_url, get_db_connection
+from notifications.service import create_notification
 from rankings.service import (
     rebuild_rank_positions,
     recalculate_users_ranks,
@@ -51,11 +52,23 @@ def submit_review(request):
 
             with conn.cursor() as rank_cursor:
                 rank_cursor.execute(
-                    "SELECT uploader_id FROM notes WHERE id = %s",
+                    "SELECT uploader_id, title FROM notes WHERE id = %s",
                     (note_id,),
                 )
                 note_row = rank_cursor.fetchone()
                 uploader_id = note_row[0] if note_row else None
+                note_title = note_row[1] if note_row else "your note"
+
+                if decision in ("approved", "rejected") and uploader_id and uploader_id != teacher_id:
+                    message = f'Your note "{note_title}" was {decision}.'
+                    create_notification(
+                        rank_cursor,
+                        uploader_id,
+                        "note_approved" if decision == "approved" else "note_rejected",
+                        note_id=note_id,
+                        message=message[:255],
+                    )
+
                 recalculate_users_ranks(
                     [teacher_id, uploader_id], cursor=rank_cursor, rebuild=False
                 )

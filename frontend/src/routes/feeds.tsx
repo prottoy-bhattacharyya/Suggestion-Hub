@@ -61,6 +61,7 @@ type CurrentUser = {
 
 type FeedNote = Note & {
   course_code: string;
+  course_name: string;
   intake: string;
   section: string;
   type: string;

@@ -50,6 +50,7 @@ from rankings.service import (
     recalculate_user_rank,
     recalculate_users_ranks,
 )
+from notifications.service import create_notifications_for_users
 
 # * ----------------------------------------------------------------------
 # * Constants
@@ -384,6 +385,23 @@ def upload_note(request):
                         file_hash,
                     ),
                 )
+                note_id = insert_cursor.lastrowid
+
+                insert_cursor.execute(
+                    "SELECT teacher_id FROM teacher_courses WHERE course_id = %s",
+                    (course_id,),
+                )
+                teacher_ids = [
+                    row[0] for row in insert_cursor.fetchall() if row[0] != uploader_id
+                ]
+                if teacher_ids:
+                    create_notifications_for_users(
+                        insert_cursor,
+                        teacher_ids,
+                        "new_pending_note",
+                        note_id=note_id,
+                        message=f'New note "{title}" was uploaded for review.'[:255],
+                    )
 
                 # ? recalculate_user_rank / rebuild_rank_positions come from
                 # ? rankings/service.py (not shown). Presumably: recompute this
@@ -485,7 +503,7 @@ def upload_note(request):
             if cursor.fetchone()[0] > 0:
                 return JsonResponse({'status': 'error', 'error': 'Duplicate file detected'}, status=400)
 
-            # Duplicate check passed — now save the file.
+            # Duplicate check passed - now save the file.
             save_file(file, file_path)
             with conn.cursor() as insert_cursor:
                 insert_cursor.execute(
@@ -495,25 +513,33 @@ def upload_note(request):
                     """,
                     (uploader_id, course_id, title, description, type, intake, section, file_path, file_type, file_hash)
                 )
+                note_id = insert_cursor.lastrowid
 
-            # ! BUG RISK: this line is OUTSIDE the `with ... as insert_cursor`
-            # ! block above, so that cursor has already been closed. With most
-            # ! MySQL drivers this raises an error ("cursor is closed"), which
-            # ! jumps to `except` and ROLLS BACK the INSERT, so the upload
-            # ! fails even though the file was already saved. The chunked path
-            # ! does this correctly (calls inside the with-block).
-            # ! Fix: indent these two calls one level so they sit inside
-            # ! `with conn.cursor() as insert_cursor:`.
-            recalculate_user_rank(uploader_id, cursor=insert_cursor, rebuild=False)
-            rebuild_rank_positions(insert_cursor)
+                insert_cursor.execute(
+                    "SELECT teacher_id FROM teacher_courses WHERE course_id = %s",
+                    (course_id,),
+                )
+                teacher_ids = [
+                    row[0] for row in insert_cursor.fetchall() if row[0] != uploader_id
+                ]
+                if teacher_ids:
+                    create_notifications_for_users(
+                        insert_cursor,
+                        teacher_ids,
+                        "new_pending_note",
+                        note_id=note_id,
+                        message=f'New note "{title}" was uploaded for review.'[:255],
+                    )
+
+                recalculate_user_rank(uploader_id, cursor=insert_cursor, rebuild=False)
+                rebuild_rank_positions(insert_cursor)
             conn.commit()
             return JsonResponse({'status': 'success', 'message': 'Note uploaded successfully'}, status=201)
     except Exception as e:
         conn.rollback()
-        # ! The connection is never closed in this path (the chunked path has
-        # ! a `finally: conn.close()`). Every upload leaks one connection.
-        # TODO: add `finally: conn.close()` here.
         return JsonResponse({'status': 'error', 'error': str(e)}, status=500)
+    finally:
+        conn.close()
 
 
 # * ======================================================================
@@ -1496,13 +1522,12 @@ def note_update(request, note_id):
             status=400,
         )
 
-    try:
-        intake = int(intake_raw)
-    except (TypeError, ValueError):
+    if not intake_raw or len(intake_raw) > 10:
         return JsonResponse(
-            {'status': 'error', 'error': 'Intake must be a number.'},
+            {'status': 'error', 'error': 'Intake is required and must be 10 characters or fewer.'},
             status=400,
         )
+    intake = intake_raw
 
     if section and len(section) > 10:
         return JsonResponse(

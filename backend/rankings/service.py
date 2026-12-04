@@ -43,6 +43,7 @@
 #   function only closes/commits what it opened itself.
 
 from core.utils import get_db_connection
+from notifications.service import create_notification
 
 # * ----------------------------------------------------------------------
 # * Fallback titles
@@ -275,6 +276,14 @@ def recalculate_user_rank(user_id, cursor=None, rebuild=True):
         if not user:
             return None
 
+        cursor.execute(
+            "SELECT rank_title, is_ranked FROM user_rankings WHERE user_id = %s",
+            (user_id,),
+        )
+        existing_rank = cursor.fetchone()
+        previous_rank_title = _value(existing_rank, "rank_title", 0, None)
+        previous_is_ranked = bool(_value(existing_rank, "is_ranked", 1, 0))
+
         # e.g. user row (7, "student", 1, 0, 3):
         #   role = "student"   is_active = True   is_verified = False
         # The defaults ("student", 0, 0) apply if a column is NULL.
@@ -437,6 +446,20 @@ def recalculate_user_rank(user_id, cursor=None, rebuild=True):
                 is_ranked,
             ),
         )
+
+        if (
+            previous_rank_title
+            and is_ranked
+            and previous_is_ranked
+            and previous_rank_title != title
+        ):
+            message = f"Your rank changed from {previous_rank_title} to {title}."
+            create_notification(
+                cursor,
+                user_id,
+                "rank_updated",
+                message=message[:255],
+            )
 
         # Positions are only rebuilt when asked. With rebuild=False a user who
         # just stopped qualifying keeps a stale rank_global until the next

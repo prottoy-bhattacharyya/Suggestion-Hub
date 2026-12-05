@@ -1,10 +1,11 @@
 import { createFileRoute, Link, notFound, useNavigate } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
   BookOpen,
   CalendarDays,
   CheckCircle2,
+  Clapperboard,
   Download,
   ExternalLink,
   Eye,
@@ -26,6 +27,7 @@ import {
 } from "lucide-react";
 import { StatusPill, Stars } from "@/components/PdfCard";
 import { UserAvatar } from "@/components/UserAvatar";
+import { VideoPlayer } from "@/components/video-player";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -158,6 +160,120 @@ type AiMessage = {
 };
 
 const REASONS = ["Wrong content", "Copyright", "Inappropriate", "Corrupted file", "Duplicate"];
+
+/* ---- Pointer lights: a soft glow that follows the mouse across a card ---- */
+
+function spot(e: React.PointerEvent<HTMLElement>) {
+  if (e.pointerType !== "mouse") return;
+
+  const el = e.currentTarget;
+  const r = el.getBoundingClientRect();
+  el.style.setProperty("--mx", `${e.clientX - r.left}px`);
+  el.style.setProperty("--my", `${e.clientY - r.top}px`);
+}
+
+function unspot(e: React.PointerEvent<HTMLElement>) {
+  const el = e.currentTarget;
+  el.style.setProperty("--mx", "-999px");
+  el.style.setProperty("--my", "-999px");
+}
+
+function buttonLight(e: React.PointerEvent<HTMLElement>) {
+  const el = e.currentTarget;
+  const r = el.getBoundingClientRect();
+  el.style.setProperty("--bx", `${e.clientX - r.left}px`);
+  el.style.setProperty("--by", `${e.clientY - r.top}px`);
+}
+
+const STYLES = `
+  .pdf-orb { position: absolute; border-radius: 9999px; filter: blur(70px); animation: pdf-float 18s ease-in-out infinite; }
+  .pdf-orb-a { width: 28rem; height: 28rem; left: -9rem; top: 4%; background: hsl(var(--primary) / .16); }
+  .pdf-orb-b { width: 24rem; height: 24rem; right: -8rem; top: 38%; background: hsl(var(--primary) / .12); animation-delay: -7s; animation-direction: alternate-reverse; }
+  @keyframes pdf-float {
+    0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+    50% { transform: translate3d(34px, -26px, 0) scale(1.08); }
+  }
+  .pdf-spot {
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(600px circle at var(--px, 40%) var(--py, 10%), hsl(var(--primary) / .09), transparent 65%);
+  }
+
+  .pdf-rise { opacity: 0; animation: pdf-rise .7s cubic-bezier(.2, .8, .2, 1) forwards; }
+  @keyframes pdf-rise {
+    from { opacity: 0; transform: translateY(16px); }
+    to { opacity: 1; transform: none; }
+  }
+
+  /* Cards: layered shadow, a light inside and a glowing edge that follow the mouse */
+  .pdf-card {
+    position: relative;
+    overflow: hidden;
+    box-shadow:
+      0 30px 60px -24px hsl(var(--primary) / .22),
+      0 2px 6px rgb(0 0 0 / .07),
+      inset 0 1px 0 rgb(255 255 255 / .08);
+    transition: box-shadow .3s;
+  }
+  .pdf-card::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    background: radial-gradient(380px circle at var(--mx, -999px) var(--my, -999px), hsl(var(--primary) / .09), transparent 60%);
+  }
+  .pdf-card::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    border-radius: inherit;
+    padding: 1px;
+    pointer-events: none;
+    background: radial-gradient(240px circle at var(--mx, -999px) var(--my, -999px), hsl(var(--primary) / .7), transparent 70%);
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  }
+
+  .pdf-btn { position: relative; overflow: hidden; }
+  .pdf-btn::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(130px circle at var(--bx, 50%) var(--by, 50%), rgb(255 255 255 / .35), transparent 60%);
+    opacity: 0;
+    transition: opacity .25s;
+  }
+  .pdf-btn:hover::before { opacity: 1; }
+
+  .pdf-star-on { animation: pdf-star .4s cubic-bezier(.2, 1.8, .4, 1); }
+  @keyframes pdf-star {
+    0% { transform: scale(.6) rotate(-20deg); }
+    100% { transform: none; }
+  }
+
+  .pdf-chip { transition: transform .2s, background-color .2s, box-shadow .2s; }
+  .pdf-chip:hover { transform: translateY(-2px); box-shadow: 0 8px 16px -8px hsl(var(--primary) / .5); }
+
+  .pdf-skel { background: linear-gradient(90deg, hsl(var(--secondary)) 25%, hsl(var(--muted)) 50%, hsl(var(--secondary)) 75%); background-size: 200% 100%; animation: pdf-skel 1.4s linear infinite; }
+  @keyframes pdf-skel { to { background-position: -200% 0; } }
+
+  .pdf-title {
+    background: linear-gradient(100deg, hsl(var(--foreground)) 55%, hsl(var(--primary)) 130%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .pdf-orb, .pdf-skel { animation: none; }
+    .pdf-rise, .pdf-star-on { animation: none; opacity: 1; }
+    .pdf-chip:hover { transform: none; }
+  }
+`;
 
 function renderInlineMarkdown(text: string) {
   const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
@@ -382,27 +498,34 @@ function CommentsSection({ noteId }: { noteId: number }) {
   }
 
   return (
-    <section className="mt-8 rounded-3xl border border-border/60 bg-card p-5 shadow-xl shadow-primary/5 sm:p-7">
+    <section
+      className="pdf-card pdf-rise rounded-3xl border border-border/60 bg-card p-5 sm:p-7"
+      style={{ animationDelay: "300ms" }}
+      onPointerMove={spot}
+      onPointerLeave={unspot}
+    >
       {/* Section heading */}
-      <div className="mb-6 flex items-center justify-between gap-3">
+      <div className="relative mb-6 flex items-center justify-between gap-3">
         <div>
           <div className="flex items-center gap-2">
-            <MessageCircle className="h-5 w-5 text-primary" />
+            <span className="grid h-9 w-9 place-items-center rounded-xl bg-primary/10 text-primary">
+              <MessageCircle className="h-5 w-5" />
+            </span>
             <h2 className="text-xl font-semibold tracking-tight">Comments</h2>
           </div>
 
-          <p className="mt-1 text-sm text-muted-foreground">
+          <p className="mt-2 text-sm text-muted-foreground">
             Discuss this material, ask questions, and help other students.
           </p>
         </div>
 
-        <span className="shrink-0 rounded-full bg-secondary px-3 py-1 text-xs font-semibold">
+        <span className="shrink-0 rounded-full border border-border/60 bg-secondary px-3 py-1 text-xs font-semibold tabular-nums">
           {comments.length} {comments.length === 1 ? "comment" : "comments"}
         </span>
       </div>
 
       {/* Add comment form */}
-      <form onSubmit={handleCommentSubmit} className="mb-7">
+      <form onSubmit={handleCommentSubmit} className="relative mb-7">
         <label htmlFor="comment-text" className="mb-2 block text-sm font-medium">
           Write a comment
         </label>
@@ -415,35 +538,38 @@ function CommentsSection({ noteId }: { noteId: number }) {
           rows={3}
           maxLength={2000}
           disabled={commentSubmitting}
-          className="w-full resize-none rounded-2xl border border-border bg-background px-4 py-3 text-sm outline-none transition-colors placeholder:text-muted-foreground focus:border-primary/50 focus:ring-2 focus:ring-primary/15 disabled:opacity-60"
+          className="w-full resize-none rounded-2xl border border-border bg-background px-4 py-3 text-sm outline-none transition-all placeholder:text-muted-foreground focus:border-primary/50 focus:ring-4 focus:ring-primary/10 disabled:opacity-60"
         />
 
         <div className="mt-2 flex items-center justify-between gap-3">
-          <span className="text-xs text-muted-foreground">{commentText.length}/2000</span>
+          <span className="text-xs tabular-nums text-muted-foreground">{commentText.length}/2000</span>
 
           <button
             type="submit"
             disabled={!commentText.trim() || commentSubmitting}
-            className="inline-flex items-center gap-2 rounded-full bg-primary px-5 py-2.5 text-sm font-medium text-primary-foreground transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+            onPointerMove={buttonLight}
+            className="pdf-btn inline-flex items-center gap-2 rounded-full bg-primary px-5 py-2.5 text-sm font-medium text-primary-foreground shadow-lg shadow-primary/25 transition-all hover:-translate-y-0.5 active:translate-y-0 active:scale-95 disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none disabled:hover:translate-y-0"
           >
-            {commentSubmitting ? (
-              <>
-                <LoaderCircle className="h-4 w-4 animate-spin" />
-                Posting...
-              </>
-            ) : (
-              <>
-                <Send className="h-4 w-4" />
-                Post comment
-              </>
-            )}
+            <span className="relative z-10 inline-flex items-center gap-2">
+              {commentSubmitting ? (
+                <>
+                  <LoaderCircle className="h-4 w-4 animate-spin" />
+                  Posting...
+                </>
+              ) : (
+                <>
+                  <Send className="h-4 w-4" />
+                  Post comment
+                </>
+              )}
+            </span>
           </button>
         </div>
       </form>
 
       {/* Success message */}
       {commentSuccess && (
-        <div className="mb-4 rounded-xl border border-success/30 bg-success/5 p-3 text-sm text-success">
+        <div className="relative mb-4 rounded-xl border border-success/30 bg-success/5 p-3 text-sm text-success">
           {commentSuccess}
         </div>
       )}
@@ -452,7 +578,7 @@ function CommentsSection({ noteId }: { noteId: number }) {
       {commentsError && (
         <div
           role="alert"
-          className="mb-4 rounded-xl border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive"
+          className="relative mb-4 rounded-xl border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive"
         >
           {commentsError}
 
@@ -468,11 +594,18 @@ function CommentsSection({ noteId }: { noteId: number }) {
       )}
 
       {/* Comments list */}
-      <div className="space-y-4">
+      <div className="relative space-y-4">
         {commentsLoading ? (
-          <div className="flex items-center justify-center gap-2 py-10 text-sm text-muted-foreground">
-            <LoaderCircle className="h-4 w-4 animate-spin" />
-            Loading comments...
+          <div className="space-y-3" aria-busy="true" aria-label="Loading comments">
+            {[0, 1].map((i) => (
+              <div key={i} className="flex gap-3 rounded-2xl border border-border/50 p-4">
+                <div className="pdf-skel size-10 rounded-xl" />
+                <div className="flex-1 space-y-2">
+                  <div className="pdf-skel h-3 w-1/4 rounded" />
+                  <div className="pdf-skel h-3 w-3/4 rounded" />
+                </div>
+              </div>
+            ))}
           </div>
         ) : comments.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-border py-10 text-center">
@@ -485,22 +618,23 @@ function CommentsSection({ noteId }: { noteId: number }) {
             </p>
           </div>
         ) : (
-          comments.map((comment) => {
+          comments.map((comment, i) => {
             return (
               <article
                 key={comment.id}
-                className="flex gap-3 rounded-2xl border border-border/50 bg-background/50 p-4"
+                className="pdf-rise flex gap-3 rounded-2xl border border-border/50 bg-background/50 p-4 transition-all hover:border-primary/25 hover:bg-background hover:shadow-lg hover:shadow-primary/5"
+                style={{ animationDelay: `${Math.min(i, 8) * 60}ms` }}
               >
                 <Link
                   to="/profile/$id"
                   params={{ id: String(comment.user_id) }}
                   aria-label={`View ${comment.commenter_name}'s profile`}
-                  className="shrink-0 transition-opacity hover:opacity-80"
+                  className="shrink-0 transition-transform hover:scale-105"
                 >
                   <UserAvatar
                     name={comment.commenter_name}
                     src={comment.avatar_url}
-                    className="size-10 rounded-xl text-sm"
+                    className="size-10 rounded-xl text-sm ring-2 ring-primary/10"
                   />
                 </Link>
 
@@ -537,6 +671,10 @@ function PdfPage() {
   const navigate = useNavigate();
   const note: NoteDetail = loader.note;
 
+  const stageRef = useRef<HTMLDivElement>(null);
+  const asideRef = useRef<HTMLElement>(null);
+  const [canStick, setCanStick] = useState(true);
+
   const [ratingAvg, setRatingAvg] = useState(note.rating_avg);
   const [ratingCount, setRatingCount] = useState(note.rating_count);
   const [myRating, setMyRating] = useState(note.my_rating);
@@ -559,6 +697,10 @@ function PdfPage() {
   const [aiQuestion, setAiQuestion] = useState("");
   const [aiLoading, setAiLoading] = useState(false);
   const [aiMessages, setAiMessages] = useState<AiMessage[]>([]);
+  const [theater, setTheater] = useState(false);
+
+  const isVideo = note.file_type === "video";
+  const wide = isVideo && theater;
 
   useEffect(() => {
     setViewCount(note.view_count ?? 0);
@@ -590,6 +732,34 @@ function PdfPage() {
     window.addEventListener("keydown", handleEscape);
     return () => window.removeEventListener("keydown", handleEscape);
   }, [aiOpen]);
+
+  // A sticky column taller than the screen can't be scrolled to its bottom,
+  // so only pin the details column when it fits.
+  useEffect(() => {
+    const el = asideRef.current;
+    if (!el) return;
+
+    const check = () => setCanStick(el.offsetHeight <= window.innerHeight - 120);
+    check();
+
+    const observer = new ResizeObserver(check);
+    observer.observe(el);
+    window.addEventListener("resize", check);
+
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", check);
+    };
+  }, []);
+
+  function onStageMove(event: React.PointerEvent<HTMLDivElement>) {
+    const stage = stageRef.current;
+    if (!stage) return;
+
+    const r = stage.getBoundingClientRect();
+    stage.style.setProperty("--px", `${event.clientX - r.left}px`);
+    stage.style.setProperty("--py", `${event.clientY - r.top}px`);
+  }
 
   const canRate = !note.is_owner && note.review_status === "approved";
 
@@ -805,649 +975,727 @@ function PdfPage() {
     { icon: Eye, label: "Views", value: viewCount.toLocaleString() },
   ].filter((m) => m.value);
 
-  return (
-    <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:py-14">
-      <Link
-        to="/feeds"
-        className="mb-6 inline-flex items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
-      >
-        <ArrowLeft className="h-4 w-4" /> Back to feed
-      </Link>
+  const showTags =
+    (note.ai_tag_status === "ready" &&
+      ((note.ai_tags && note.ai_tags.length > 0) || note.ai_subject || note.ai_summary)) ||
+    note.ai_tag_status === "pending";
 
-      <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_360px]">
-        {/* PDF preview */}
-        <div className="min-w-0">
-          <div className="overflow-hidden rounded-3xl border border-border/60 bg-card shadow-2xl shadow-primary/5">
-            <div className="flex items-center justify-between gap-3 border-b border-border/60 px-5 py-3">
-              <div className="flex min-w-0 items-center gap-2">
-                <div className="grid h-8 w-7 shrink-0 place-items-center rounded-md bg-primary text-primary-foreground">
-                  <BookOpen className="h-3.5 w-3.5" />
+  return (
+    <div
+      ref={stageRef}
+      className="relative isolate overflow-hidden"
+      onPointerMove={onStageMove}
+    >
+      <style>{STYLES}</style>
+
+      {/* Ambient lights behind the page */}
+      <div className="pointer-events-none absolute inset-0 -z-10" aria-hidden="true">
+        <div className="pdf-spot" />
+        <div className="pdf-orb pdf-orb-a" />
+        <div className="pdf-orb pdf-orb-b" />
+      </div>
+
+      <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:py-14">
+        <Link
+          to="/feeds"
+          className="pdf-rise group mb-6 inline-flex items-center gap-1.5 rounded-full border border-border/60 bg-card/70 px-3.5 py-1.5 text-sm text-muted-foreground backdrop-blur transition-all hover:-translate-x-0.5 hover:border-primary/30 hover:text-foreground"
+        >
+          <ArrowLeft className="h-4 w-4 transition-transform group-hover:-translate-x-0.5" /> Back to feed
+        </Link>
+
+        <div
+          className={`grid items-start gap-8 ${
+            wide
+              ? "lg:grid-cols-1"
+              : "lg:grid-cols-[minmax(0,1fr)_360px] lg:grid-rows-[auto_1fr]"
+          }`}
+        >
+          {/* PDF / video preview (left column, first row) */}
+          <div className="min-w-0 lg:col-start-1 lg:row-start-1">
+            <div
+              className="pdf-card pdf-rise rounded-3xl border border-border/60 bg-card"
+              style={{ animationDelay: "60ms" }}
+              onPointerMove={spot}
+              onPointerLeave={unspot}
+            >
+              <div className="relative z-10 flex items-center justify-between gap-3 border-b border-border/60 bg-card/80 px-5 py-3 backdrop-blur">
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <div className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-primary text-primary-foreground shadow-lg shadow-primary/30">
+                    {isVideo ? <Clapperboard className="h-4 w-4" /> : <BookOpen className="h-4 w-4" />}
+                  </div>
+                  <div className="min-w-0">
+                    <span className="block truncate text-sm font-semibold">{note.title}</span>
+                    <span className="block text-[10px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
+                      {isVideo ? "Video lesson" : "PDF document"}
+                    </span>
+                  </div>
                 </div>
-                <span className="truncate text-sm font-medium">{note.title}</span>
+
+                <div className="flex shrink-0 items-center gap-1">
+                  {note.file_type !== "video" && (
+                    <button
+                      type="button"
+                      onClick={() => setAiOpen(true)}
+                      onPointerMove={buttonLight}
+                      className="pdf-btn inline-flex h-9 items-center gap-1.5 rounded-full bg-primary/10 px-3.5 text-xs font-semibold text-primary transition-all hover:bg-primary/20 active:scale-95"
+                    >
+                      <span className="relative z-10 inline-flex items-center gap-1.5">
+                        <Sparkles className="h-4 w-4" /> Ask AI
+                      </span>
+                    </button>
+                  )}
+                  <a
+                    href={note.file_url}
+                    download
+                    aria-label={isVideo ? "Download video" : "Download PDF"}
+                    className="grid h-9 w-9 place-items-center rounded-full text-muted-foreground transition-all hover:bg-muted hover:text-foreground active:scale-90"
+                  >
+                    <Download className="h-4 w-4" />
+                  </a>
+
+                  <a
+                    href={note.file_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label="Open full screen"
+                    className="grid h-9 w-9 place-items-center rounded-full text-muted-foreground transition-all hover:bg-muted hover:text-foreground active:scale-90"
+                  >
+                    <ExternalLink className="h-4 w-4" />
+                  </a>
+                </div>
               </div>
 
-              <div className="flex shrink-0 items-center gap-1">
-                {note.file_type !== "video" && (
-                  <button
-                    type="button"
-                    onClick={() => setAiOpen(true)}
-                    className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary/10 px-3 text-xs font-semibold text-primary transition-colors hover:bg-primary/20"
+              <div className="relative z-10 p-3 sm:p-4">
+                {isVideo ? (
+                  <VideoPlayer
+                    key={note.id}
+                    src={note.file_url}
+                    title={note.title}
+                    noteId={note.id}
+                    theater={theater}
+                    onToggleTheater={() => setTheater((value) => !value)}
+                  />
+                ) : (
+                  <iframe
+                    src={note.file_url}
+                    title={note.title}
+                    className="aspect-[3/4] max-h-[80vh] min-h-[500px] w-full rounded-2xl bg-muted ring-1 ring-border/60"
                   >
-                    <Sparkles className="h-4 w-4" /> Ask AI
-                  </button>
+                    <p>
+                      Your browser cannot display PDFs.{" "}
+                      <a href={note.file_url} target="_blank" rel="noopener noreferrer">
+                        Open it here instead.
+                      </a>
+                    </p>
+                  </iframe>
                 )}
-                <a
-                  href={note.file_url}
-                  download
-                  aria-label="Download PDF"
-                  className="grid h-9 w-9 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                >
-                  <Download className="h-4 w-4" />
-                </a>
+              </div>
+            </div>
+          </div>
 
+          {/* Info, rating and report */}
+          <aside
+            ref={asideRef}
+            className={`space-y-5 ${
+              wide
+                ? "lg:grid lg:grid-cols-2 lg:items-start lg:gap-5 lg:space-y-0"
+                : `lg:col-start-2 lg:row-span-2 lg:row-start-1 ${canStick ? "lg:sticky lg:top-24" : ""}`
+            }`}
+          >
+            <div
+              className="pdf-card pdf-rise rounded-3xl border border-border/60 bg-card p-6"
+              style={{ animationDelay: "140ms" }}
+              onPointerMove={spot}
+              onPointerLeave={unspot}
+            >
+              <div className="pointer-events-none absolute -right-16 -top-16 h-40 w-40 rounded-full bg-primary/15 blur-3xl" />
+
+              <div className="relative flex flex-wrap gap-2">
+                {note.course_code && (
+                  <span className="rounded-full border border-primary/20 bg-primary/5 px-3 py-0.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-primary">
+                    {note.course_code}
+                  </span>
+                )}
+
+                <span
+                  className={`rounded-full px-3 py-0.5 text-[11px] font-semibold uppercase tracking-[0.14em] ${
+                    note.type === "note"
+                      ? "bg-secondary text-secondary-foreground"
+                      : "bg-highlight/25 text-foreground"
+                  }`}
+                >
+                  {note.type}
+                </span>
+
+                {note.review_status !== "approved" && <StatusPill status={note.review_status} />}
+              </div>
+
+              <h1 className="pdf-title relative mt-4 text-balance text-2xl font-semibold leading-tight tracking-tight sm:text-3xl">
+                {note.title}
+              </h1>
+
+              {note.description && (
+                <p className="relative mt-3 text-sm leading-relaxed text-muted-foreground">
+                  {note.description}
+                </p>
+              )}
+
+              {showTags ? (
+                <div className="relative mt-5 rounded-2xl border border-border/60 bg-background/60 p-4 backdrop-blur">
+                  <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+                    <Sparkles className="h-3.5 w-3.5 text-primary" />
+                    AI tags
+                    {note.ai_tag_status === "pending" && <span className="font-normal normal-case tracking-normal">(generating...)</span>}
+                  </div>
+                  {note.ai_tag_status === "pending" && (
+                    <div className="mt-3 flex flex-wrap gap-1.5" aria-hidden="true">
+                      {[56, 80, 64, 72].map((w) => (
+                        <span key={w} className="pdf-skel h-5 rounded-full" style={{ width: w }} />
+                      ))}
+                    </div>
+                  )}
+                  {note.ai_subject && (
+                    <p className="mt-2 text-sm font-medium text-foreground">{note.ai_subject}</p>
+                  )}
+                  {note.ai_summary && (
+                    <p className="mt-1 text-sm leading-relaxed text-muted-foreground">{note.ai_summary}</p>
+                  )}
+                  {note.ai_tags && note.ai_tags.length > 0 && (
+                    <div className="mt-3 flex flex-wrap gap-1.5">
+                      {note.ai_tags.map((tag) => (
+                        <span key={tag} className="pdf-chip cursor-default rounded-full border border-primary/15 bg-primary/10 px-2.5 py-1 text-[10px] font-medium text-primary">
+                          {tag}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ) : null}
+
+              {/* Rating summary */}
+              <div className="relative mt-5 flex items-center gap-3">
+                <span className="font-display text-4xl font-semibold tabular-nums">
+                  {avg > 0 ? avg.toFixed(1) : "—"}
+                </span>
+
+                <div>
+                  <Stars value={avg} />
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    {ratingCount > 0
+                      ? `${ratingCount} rating${ratingCount === 1 ? "" : "s"}`
+                      : "No ratings yet"}
+                  </p>
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    {viewCount.toLocaleString()} view{viewCount === 1 ? "" : "s"}
+                    {viewsToday > 0 ? ` · ${viewsToday} today` : ""}
+                  </p>
+                </div>
+              </div>
+
+              {meta.length > 0 && (
+                <dl className="relative mt-5 grid grid-cols-3 gap-2">
+                  {meta.map(({ icon: Icon, label, value }) => (
+                    <div
+                      key={label}
+                      className="rounded-2xl border border-border/60 bg-background/60 px-3 py-2.5 transition-all hover:-translate-y-0.5 hover:border-primary/30 hover:shadow-md hover:shadow-primary/10"
+                    >
+                      <dt className="flex items-center gap-1 text-[10px] uppercase tracking-[0.12em] text-muted-foreground">
+                        <Icon className="h-3 w-3" /> {label}
+                      </dt>
+                      <dd className="mt-1 truncate text-sm font-medium">{value}</dd>
+                    </div>
+                  ))}
+                </dl>
+              )}
+
+              {/* Uploader */}
+              <Link
+                to="/profile/$id"
+                params={{ id: String(note.uploader_id) }}
+                className="group relative mt-5 flex items-center gap-3 rounded-2xl border border-border/60 bg-background/60 p-3 transition-all hover:-translate-y-0.5 hover:border-primary/30 hover:bg-primary/5 hover:shadow-lg hover:shadow-primary/10"
+              >
+                <UserAvatar
+                  name={note.uploader_name}
+                  src={note.uploader_avatar_url}
+                  className="size-10 rounded-xl text-sm ring-2 ring-primary/10 transition-transform group-hover:scale-105"
+                />
+
+                <div className="min-w-0 flex-1">
+                  <p className="text-[10px] uppercase tracking-[0.12em] text-muted-foreground">
+                    Uploaded by
+                  </p>
+                  <p className="truncate text-sm font-semibold">{note.uploader_name}</p>
+                </div>
+
+                <ArrowRight className="h-4 w-4 text-muted-foreground transition-transform group-hover:translate-x-1 group-hover:text-primary" />
+              </Link>
+
+              <div className="relative mt-5 grid grid-cols-2 gap-2">
                 <a
                   href={note.file_url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  aria-label="Open full screen"
-                  className="grid h-9 w-9 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                  onPointerMove={buttonLight}
+                  className="pdf-btn inline-flex items-center justify-center gap-2 rounded-full bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground shadow-lg shadow-primary/25 transition-all hover:-translate-y-0.5 hover:shadow-xl hover:shadow-primary/35 active:translate-y-0 active:scale-95"
                 >
-                  <ExternalLink className="h-4 w-4" />
+                  <span className="relative z-10 inline-flex items-center gap-2">
+                    <ExternalLink className="h-4 w-4" /> Full screen
+                  </span>
+                </a>
+
+                <a
+                  href={note.file_url}
+                  download
+                  className="inline-flex items-center justify-center gap-2 rounded-full border border-border bg-background px-4 py-2.5 text-sm font-medium transition-all hover:-translate-y-0.5 hover:bg-muted hover:shadow-md active:translate-y-0 active:scale-95"
+                >
+                  <Download className="h-4 w-4" /> Download
                 </a>
               </div>
-            </div>
 
-            {note.file_type === "video" ? (
-              <video
-                src={note.file_url}
-                controls
-                playsInline
-                preload="metadata"
-                className="aspect-video max-h-[80vh] min-h-[500px] w-full bg-black"
-              >
-                Your browser cannot play this video.{" "}
-                <a href={note.file_url} target="_blank" rel="noopener noreferrer">
-                  Open it here instead.
-                </a>
-              </video>
-            ) : (
-              <iframe
-                src={note.file_url}
-                title={note.title}
-                className="aspect-[3/4] max-h-[80vh] min-h-[500px] w-full bg-muted"
-              >
-                <p>
-                  Your browser cannot display PDFs.{" "}
-                  <a href={note.file_url} target="_blank" rel="noopener noreferrer">
-                    Open it here instead.
-                  </a>
-                </p>
-              </iframe>
-            )}
-          </div>
-        </div>
-
-        {/* Info, rating and report */}
-        <aside className="space-y-5 lg:sticky lg:top-24">
-          <div className="relative overflow-hidden rounded-3xl border border-border/60 bg-card p-6 shadow-xl shadow-primary/5">
-            <div className="pointer-events-none absolute -right-16 -top-16 h-40 w-40 rounded-full bg-primary/15 blur-3xl" />
-
-            <div className="relative flex flex-wrap gap-2">
-              {note.course_code && (
-                <span className="rounded-full border border-primary/20 bg-primary/5 px-3 py-0.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-primary">
-                  {note.course_code}
-                </span>
-              )}
-
-              <span
-                className={`rounded-full px-3 py-0.5 text-[11px] font-semibold uppercase tracking-[0.14em] ${
-                  note.type === "note"
-                    ? "bg-secondary text-secondary-foreground"
-                    : "bg-highlight/25 text-foreground"
-                }`}
-              >
-                {note.type}
-              </span>
-
-              {note.review_status !== "approved" && <StatusPill status={note.review_status} />}
-            </div>
-
-            <h1 className="relative mt-4 text-2xl font-semibold leading-tight tracking-tight sm:text-3xl">
-              {note.title}
-            </h1>
-
-            {note.description && (
-              <p className="relative mt-3 text-sm leading-relaxed text-muted-foreground">
-                {note.description}
-              </p>
-            )}
-
-            {(note.ai_tag_status === "ready" && ((note.ai_tags && note.ai_tags.length > 0) || note.ai_subject || note.ai_summary)) || note.ai_tag_status === "pending" ? (
-              <div className="relative mt-5 rounded-2xl border border-border/60 bg-background/60 p-4">
-                <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
-                  <Sparkles className="h-3.5 w-3.5 text-primary" />
-                  AI tags
-                  {note.ai_tag_status === "pending" && <span className="font-normal normal-case tracking-normal">(generating...)</span>}
-                </div>
-                {note.ai_subject && (
-                  <p className="mt-2 text-sm font-medium text-foreground">{note.ai_subject}</p>
-                )}
-                {note.ai_summary && (
-                  <p className="mt-1 text-sm leading-relaxed text-muted-foreground">{note.ai_summary}</p>
-                )}
-                {note.ai_tags && note.ai_tags.length > 0 && (
-                  <div className="mt-3 flex flex-wrap gap-1.5">
-                    {note.ai_tags.map((tag) => (
-                      <span key={tag} className="rounded-full bg-primary/8 px-2.5 py-1 text-[10px] font-medium text-primary">
-                        {tag}
-                      </span>
-                    ))}
-                  </div>
-                )}
-              </div>
-            ) : null}
-
-            {/* Rating summary */}
-            <div className="relative mt-5 flex items-center gap-3">
-              <span className="font-display text-3xl font-semibold tabular-nums">
-                {avg > 0 ? avg.toFixed(1) : "—"}
-              </span>
-
-              <div>
-                <Stars value={avg} />
-                <p className="mt-0.5 text-xs text-muted-foreground">
-                  {ratingCount > 0
-                    ? `${ratingCount} rating${ratingCount === 1 ? "" : "s"}`
-                    : "No ratings yet"}
-                </p>
-                <p className="mt-0.5 text-xs text-muted-foreground">
-                  {viewCount.toLocaleString()} view{viewCount === 1 ? "" : "s"}
-                  {viewsToday > 0 ? ` · ${viewsToday} today` : ""}
-                </p>
-              </div>
-            </div>
-
-            {meta.length > 0 && (
-              <dl className="relative mt-5 grid grid-cols-3 gap-2">
-                {meta.map(({ icon: Icon, label, value }) => (
-                  <div
-                    key={label}
-                    className="rounded-2xl border border-border/60 bg-background/60 px-3 py-2.5"
-                  >
-                    <dt className="flex items-center gap-1 text-[10px] uppercase tracking-[0.12em] text-muted-foreground">
-                      <Icon className="h-3 w-3" /> {label}
-                    </dt>
-                    <dd className="mt-1 truncate text-sm font-medium">{value}</dd>
-                  </div>
-                ))}
-              </dl>
-            )}
-
-            {/* Uploader */}
-            <Link
-              to="/profile/$id"
-              params={{ id: String(note.uploader_id) }}
-              className="relative mt-5 flex items-center gap-3 rounded-2xl border border-border/60 bg-background/60 p-3 transition-colors hover:border-primary/30 hover:bg-primary/5"
-            >
-              <UserAvatar
-                name={note.uploader_name}
-                src={note.uploader_avatar_url}
-                className="size-10 rounded-xl text-sm"
-              />
-
-              <div className="min-w-0">
-                <p className="text-[10px] uppercase tracking-[0.12em] text-muted-foreground">
-                  Uploaded by
-                </p>
-                <p className="truncate text-sm font-semibold">{note.uploader_name}</p>
-              </div>
-            </Link>
-
-            <div className="relative mt-5 grid grid-cols-2 gap-2">
-              <a
-                href={note.file_url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center justify-center gap-2 rounded-full bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground shadow-lg shadow-primary/25 transition-transform hover:-translate-y-0.5"
-              >
-                <ExternalLink className="h-4 w-4" /> Full screen
-              </a>
-
-              <a
-                href={note.file_url}
-                download
-                className="inline-flex items-center justify-center gap-2 rounded-full border border-border bg-background px-4 py-2.5 text-sm font-medium transition-colors hover:bg-muted"
-              >
-                <Download className="h-4 w-4" /> Download
-              </a>
-            </div>
-
-            {note.is_owner && (
-              <div className="mt-3">
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <button
-                      type="button"
-                      className="flex w-full items-center justify-center gap-2 rounded-full border border-border bg-background px-4 py-2.5 text-sm font-medium transition-colors hover:bg-muted"
-                      aria-label="Note actions"
-                    >
-                      <MoreVertical className="h-4 w-4" />
-                      Note actions
-                    </button>
-                  </DropdownMenuTrigger>
-
-                  <DropdownMenuContent align="end" className="w-52">
-                    <DropdownMenuItem onSelect={openUpdatePage}>
-                      <Pencil className="h-4 w-4" />
-                      Update note info
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      className="text-destructive focus:text-destructive"
-                      onSelect={() => {
-                        setDeleteError("");
-                        setDeleteDialogOpen(true);
-                      }}
-                    >
-                      <Trash2 className="h-4 w-4" />
-                      Delete this note
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-
-                <AlertDialog
-                  open={deleteDialogOpen}
-                  onOpenChange={(open) => {
-                    if (!deleteLoading) setDeleteDialogOpen(open);
-                  }}
-                >
-                  <AlertDialogContent>
-                    <AlertDialogHeader>
-                      <AlertDialogTitle>Delete this note?</AlertDialogTitle>
-                      <AlertDialogDescription>
-                        This permanently deletes the note and its ratings, comments, reviews, and
-                        view history. The uploaded file will also be removed. This action cannot be
-                        undone.
-                      </AlertDialogDescription>
-                    </AlertDialogHeader>
-
-                    {deleteError && (
-                      <p
-                        role="alert"
-                        className="rounded-xl border border-destructive/30 bg-destructive/5 p-2.5 text-xs text-destructive"
-                      >
-                        {deleteError}
-                      </p>
-                    )}
-
-                    <AlertDialogFooter>
-                      <AlertDialogCancel disabled={deleteLoading}>Cancel</AlertDialogCancel>
-                      <AlertDialogAction
-                        onClick={(event) => {
-                          event.preventDefault();
-                          handleDelete();
-                        }}
-                        disabled={deleteLoading}
-                        className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                      >
-                        {deleteLoading ? (
-                          <LoaderCircle className="h-4 w-4 animate-spin" />
-                        ) : (
-                          <Trash2 className="h-4 w-4" />
-                        )}
-                        {deleteLoading ? "Deleting..." : "Delete note"}
-                      </AlertDialogAction>
-                    </AlertDialogFooter>
-                  </AlertDialogContent>
-                </AlertDialog>
-              </div>
-            )}
-          </div>
-
-          {/* Ask AI panel */}
-          {note.file_type !== "video" && aiOpen && (
-            <div
-              className="fixed inset-0 z-[70] flex justify-end bg-slate-950/25 backdrop-blur-[2px]"
-              role="dialog"
-              aria-modal="true"
-              aria-label="Ask AI about this PDF"
-            >
-              <button
-                type="button"
-                className="absolute inset-0 cursor-default"
-                onClick={() => setAiOpen(false)}
-                aria-label="Close Ask AI"
-              />
-
-              <div className="relative flex h-full w-full max-w-[min(520px,92vw)] flex-col border-l border-border/70 bg-card shadow-[-24px_0_60px_-24px_rgba(15,23,42,.28)] animate-in slide-in-from-right duration-300">
-                <div className="relative overflow-hidden border-b border-border/70 px-6 py-5">
-                  <div className="pointer-events-none absolute -right-12 -top-16 h-40 w-40 rounded-full bg-primary/15 blur-3xl" />
-                  <div className="relative flex items-center justify-between">
-                    <div className="flex items-center gap-3">
-                      <span className="grid h-11 w-11 place-items-center rounded-2xl bg-gradient-to-br from-primary/20 to-primary/5 text-primary shadow-inner">
-                        <Sparkles className="h-5 w-5" />
-                      </span>
-                      <div>
-                        <p className="text-base font-semibold tracking-tight">Ask AI</p>
-                        <p className="mt-0.5 text-xs text-muted-foreground">
-                          Answers from this PDF
-                        </p>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-1">
-                      {aiMessages.length > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => setAiMessages([])}
-                          className="grid h-9 w-9 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
-                          aria-label="Clear AI chat"
-                          title="Clear chat"
-                        >
-                          <RotateCcw className="h-4 w-4" />
-                        </button>
-                      )}
+              {note.is_owner && (
+                <div className="relative mt-3">
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
                       <button
                         type="button"
-                        onClick={() => setAiOpen(false)}
-                        className="grid h-9 w-9 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
-                        aria-label="Close Ask AI"
+                        className="flex w-full items-center justify-center gap-2 rounded-full border border-border bg-background px-4 py-2.5 text-sm font-medium transition-all hover:bg-muted active:scale-95"
+                        aria-label="Note actions"
                       >
-                        <X className="h-5 w-5" />
+                        <MoreVertical className="h-4 w-4" />
+                        Note actions
                       </button>
+                    </DropdownMenuTrigger>
+
+                    <DropdownMenuContent align="end" className="w-52">
+                      <DropdownMenuItem onSelect={openUpdatePage}>
+                        <Pencil className="h-4 w-4" />
+                        Update note info
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        className="text-destructive focus:text-destructive"
+                        onSelect={() => {
+                          setDeleteError("");
+                          setDeleteDialogOpen(true);
+                        }}
+                      >
+                        <Trash2 className="h-4 w-4" />
+                        Delete this note
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+
+                  <AlertDialog
+                    open={deleteDialogOpen}
+                    onOpenChange={(open) => {
+                      if (!deleteLoading) setDeleteDialogOpen(open);
+                    }}
+                  >
+                    <AlertDialogContent>
+                      <AlertDialogHeader>
+                        <AlertDialogTitle>Delete this note?</AlertDialogTitle>
+                        <AlertDialogDescription>
+                          This permanently deletes the note and its ratings, comments, reviews, and
+                          view history. The uploaded file will also be removed. This action cannot be
+                          undone.
+                        </AlertDialogDescription>
+                      </AlertDialogHeader>
+
+                      {deleteError && (
+                        <p
+                          role="alert"
+                          className="rounded-xl border border-destructive/30 bg-destructive/5 p-2.5 text-xs text-destructive"
+                        >
+                          {deleteError}
+                        </p>
+                      )}
+
+                      <AlertDialogFooter>
+                        <AlertDialogCancel disabled={deleteLoading}>Cancel</AlertDialogCancel>
+                        <AlertDialogAction
+                          onClick={(event) => {
+                            event.preventDefault();
+                            handleDelete();
+                          }}
+                          disabled={deleteLoading}
+                          className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                        >
+                          {deleteLoading ? (
+                            <LoaderCircle className="h-4 w-4 animate-spin" />
+                          ) : (
+                            <Trash2 className="h-4 w-4" />
+                          )}
+                          {deleteLoading ? "Deleting..." : "Delete note"}
+                        </AlertDialogAction>
+                      </AlertDialogFooter>
+                    </AlertDialogContent>
+                  </AlertDialog>
+                </div>
+              )}
+            </div>
+
+            {/* Ask AI panel */}
+            {note.file_type !== "video" && aiOpen && (
+              <div
+                className="fixed inset-0 z-[70] flex justify-end bg-slate-950/30 backdrop-blur-[3px]"
+                role="dialog"
+                aria-modal="true"
+                aria-label="Ask AI about this PDF"
+              >
+                <button
+                  type="button"
+                  className="absolute inset-0 cursor-default"
+                  onClick={() => setAiOpen(false)}
+                  aria-label="Close Ask AI"
+                />
+
+                <div className="relative flex h-full w-full max-w-[min(520px,92vw)] flex-col border-l border-border/70 bg-card shadow-[-24px_0_60px_-24px_rgba(15,23,42,.35)] animate-in slide-in-from-right duration-300">
+                  <div className="relative overflow-hidden border-b border-border/70 px-6 py-5">
+                    <div className="pointer-events-none absolute -right-12 -top-16 h-40 w-40 rounded-full bg-primary/20 blur-3xl" />
+                    <div className="relative flex items-center justify-between">
+                      <div className="flex items-center gap-3">
+                        <span className="grid h-11 w-11 place-items-center rounded-2xl bg-gradient-to-br from-primary/25 to-primary/5 text-primary shadow-lg shadow-primary/20">
+                          <Sparkles className="h-5 w-5" />
+                        </span>
+                        <div>
+                          <p className="text-base font-semibold tracking-tight">Ask AI</p>
+                          <p className="mt-0.5 text-xs text-muted-foreground">
+                            Answers from this PDF
+                          </p>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1">
+                        {aiMessages.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setAiMessages([])}
+                            className="grid h-9 w-9 place-items-center rounded-full text-muted-foreground transition-all hover:bg-secondary hover:text-foreground active:scale-90"
+                            aria-label="Clear AI chat"
+                            title="Clear chat"
+                          >
+                            <RotateCcw className="h-4 w-4" />
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setAiOpen(false)}
+                          className="grid h-9 w-9 place-items-center rounded-full text-muted-foreground transition-all hover:bg-secondary hover:text-foreground active:scale-90"
+                          aria-label="Close Ask AI"
+                        >
+                          <X className="h-5 w-5" />
+                        </button>
+                      </div>
                     </div>
                   </div>
+
+                  {aiMessages.length === 0 ? (
+                    <div className="flex-1 overflow-y-auto px-6 py-8">
+                      <div className="mx-auto max-w-sm text-center">
+                        <span className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-primary/10 text-primary shadow-lg shadow-primary/15">
+                          <Bot className="h-7 w-7" />
+                        </span>
+                        <h2 className="mt-4 text-xl font-semibold tracking-tight">
+                          What would you like to know?
+                        </h2>
+                        <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+                          Ask a question about “{note.title}” and get a PDF-aware answer.
+                        </p>
+                      </div>
+                      <div className="mt-7 grid gap-2.5">
+                        {[
+                          "Summarize this PDF",
+                          "What are the key points?",
+                          "Give me likely exam questions",
+                        ].map((question) => (
+                          <button
+                            key={question}
+                            type="button"
+                            onClick={() => askSuggestedQuestion(question)}
+                            className="group flex items-center justify-between rounded-2xl border border-border/70 bg-background px-4 py-3.5 text-left text-sm font-medium transition-all hover:-translate-y-0.5 hover:border-primary/30 hover:bg-primary/5 hover:shadow-lg hover:shadow-primary/10 active:scale-[0.98]"
+                          >
+                            <span>{question}</span>
+                            <ArrowRight className="h-4 w-4 text-muted-foreground transition-transform group-hover:translate-x-1 group-hover:text-primary" />
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex-1 space-y-5 overflow-y-auto px-6 py-6">
+                      {aiMessages.map((message) => (
+                        <div
+                          key={message.id}
+                          className={`animate-in fade-in slide-in-from-bottom-2 flex ${message.role === "user" ? "justify-end" : "justify-start"}`}
+                        >
+                          {message.role === "assistant" && (
+                            <span className="mr-2.5 mt-1 grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary">
+                              <Bot className="h-4 w-4" />
+                            </span>
+                          )}
+                          <div
+                            className={`max-w-[82%] rounded-2xl px-4 py-3 text-sm ${message.role === "user" ? "bg-primary text-primary-foreground shadow-lg shadow-primary/20" : "border border-border/60 bg-secondary/70 text-foreground"}`}
+                          >
+                            {message.role === "assistant" ? (
+                              <MarkdownText text={message.text} />
+                            ) : (
+                              <p className="leading-6">{message.text}</p>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                      {aiLoading && (
+                        <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                          <span className="grid h-8 w-8 place-items-center rounded-xl bg-primary/10 text-primary">
+                            <Bot className="h-4 w-4" />
+                          </span>
+                          <span className="flex gap-1 rounded-full border border-border/60 bg-secondary/70 px-3 py-2">
+                            <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-primary" />
+                            <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-primary [animation-delay:150ms]" />
+                            <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-primary [animation-delay:300ms]" />
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="border-t border-border/70 bg-card/95 px-5 py-4 backdrop-blur">
+                    <form id="ask-ai-form" onSubmit={handleAiSubmit}>
+                      <div className="flex items-end gap-2.5 rounded-2xl border border-border bg-background p-2 shadow-sm transition-all focus-within:border-primary/40 focus-within:ring-4 focus-within:ring-primary/10">
+                        <textarea
+                          value={aiQuestion}
+                          onChange={(event) => setAiQuestion(event.target.value)}
+                          onKeyDown={(event) => {
+                            if (event.key === "Enter" && !event.shiftKey) {
+                              event.preventDefault();
+                              event.currentTarget.form?.requestSubmit();
+                            }
+                          }}
+                          rows={2}
+                          maxLength={500}
+                          placeholder="Ask about this PDF..."
+                          disabled={aiLoading}
+                          className="min-h-12 flex-1 resize-none border-0 bg-transparent px-2 py-2 text-sm outline-none placeholder:text-muted-foreground/70 disabled:opacity-60"
+                        />
+                        <button
+                          type="submit"
+                          disabled={!aiQuestion.trim() || aiLoading}
+                          className="mb-0.5 grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-primary text-primary-foreground shadow-lg shadow-primary/25 transition-all hover:-translate-y-0.5 active:scale-90 disabled:cursor-not-allowed disabled:opacity-50"
+                          aria-label="Send question"
+                        >
+                          {aiLoading ? (
+                            <LoaderCircle className="h-5 w-5 animate-spin" />
+                          ) : (
+                            <Send className="h-5 w-5" />
+                          )}
+                        </button>
+                      </div>
+                      <p className="mt-2 text-center text-[10px] text-muted-foreground">
+                        Enter to send · Shift + Enter for a new line
+                      </p>
+                    </form>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Rate this PDF */}
+            {note.review_status === "approved" && (
+              <div
+                className="pdf-card pdf-rise rounded-3xl border border-border/60 bg-card p-6"
+                style={{ animationDelay: "220ms" }}
+                onPointerMove={spot}
+                onPointerLeave={unspot}
+              >
+                <div className="relative flex items-center justify-between">
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+                    {note.is_owner
+                      ? "Your upload"
+                      : myRating
+                        ? "Your rating"
+                        : isVideo
+                          ? "Rate this video"
+                          : "Rate this PDF"}
+                  </p>
+
+                  {ratingLoading && (
+                    <LoaderCircle className="h-4 w-4 animate-spin text-muted-foreground" />
+                  )}
                 </div>
 
-                {aiMessages.length === 0 ? (
-                  <div className="flex-1 overflow-y-auto px-6 py-8">
-                    <div className="mx-auto max-w-sm text-center">
-                      <span className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-primary/10 text-primary shadow-lg shadow-primary/10">
-                        <Bot className="h-7 w-7" />
-                      </span>
-                      <h2 className="mt-4 text-xl font-semibold tracking-tight">
-                        What would you like to know?
-                      </h2>
-                      <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-                        Ask a question about “{note.title}” and get a PDF-aware answer.
-                      </p>
-                    </div>
-                    <div className="mt-7 grid gap-2.5">
-                      {[
-                        "Summarize this PDF",
-                        "What are the key points?",
-                        "Give me likely exam questions",
-                      ].map((question) => (
+                {note.is_owner ? (
+                  <p className="relative mt-2 text-sm text-muted-foreground">
+                    You can't rate your own upload.
+                  </p>
+                ) : (
+                  <>
+                    <div
+                      className="relative mt-3 flex items-center gap-1"
+                      onMouseLeave={() => setHoverRating(0)}
+                    >
+                      {[1, 2, 3, 4, 5].map((star) => (
                         <button
-                          key={question}
+                          key={star}
                           type="button"
-                          onClick={() => askSuggestedQuestion(question)}
-                          className="group flex items-center justify-between rounded-2xl border border-border/70 bg-background px-4 py-3.5 text-left text-sm font-medium transition-all hover:-translate-y-0.5 hover:border-primary/30 hover:bg-primary/5 hover:shadow-md"
+                          disabled={!canRate || ratingLoading}
+                          onMouseEnter={() => canRate && setHoverRating(star)}
+                          onClick={() => handleRate(star)}
+                          aria-label={`Rate ${star} star${star === 1 ? "" : "s"}`}
+                          className="rounded-lg p-1 transition-transform duration-150 hover:scale-125 active:scale-95 disabled:cursor-default disabled:hover:scale-100"
                         >
-                          <span>{question}</span>
-                          <ArrowRight className="h-4 w-4 text-muted-foreground transition-transform group-hover:translate-x-1 group-hover:text-primary" />
+                          <Star
+                            className={`h-7 w-7 transition-colors ${
+                              activeStars >= star
+                                ? "pdf-star-on fill-highlight text-highlight drop-shadow-[0_0_8px_hsl(var(--highlight)/.6)]"
+                                : "text-border"
+                            }`}
+                          />
+                        </button>
+                      ))}
+
+                      <span className="ml-2 text-sm font-medium text-muted-foreground">
+                        {starLabels[activeStars] ?? ""}
+                      </span>
+                    </div>
+
+                    {myRating > 0 && (
+                      <p className="relative mt-2 text-xs text-muted-foreground">
+                        You rated this {myRating} star
+                        {myRating === 1 ? "" : "s"}. Tap a star to change it.
+                      </p>
+                    )}
+                  </>
+                )}
+
+                {ratingError && (
+                  <p
+                    className="relative mt-3 rounded-xl border border-destructive/30 bg-destructive/5 p-2.5 text-xs text-destructive"
+                    role="alert"
+                  >
+                    {ratingError}
+                  </p>
+                )}
+              </div>
+            )}
+
+            {/* Report this PDF */}
+            {!reportSent ? (
+              reportFormOpen ? (
+                <form
+                  className="animate-in fade-in slide-in-from-top-1 space-y-4 rounded-3xl border border-destructive/20 bg-card p-6 shadow-xl shadow-destructive/5"
+                  onSubmit={handleReportSubmit}
+                >
+                  <div className="flex items-center gap-2 text-sm font-semibold">
+                    <Flag className="h-4 w-4 text-destructive" /> Report a problem
+                  </div>
+
+                  <div>
+                    <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+                      Reason
+                    </p>
+
+                    <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Reason">
+                      {REASONS.map((reason) => (
+                        <button
+                          key={reason}
+                          type="button"
+                          role="radio"
+                          aria-checked={reportReason === reason}
+                          disabled={reportLoading}
+                          onClick={() => setReportReason(reason)}
+                          className={`rounded-full border px-3 py-1 text-xs font-medium transition-all active:scale-95 ${
+                            reportReason === reason
+                              ? "border-destructive bg-destructive text-destructive-foreground"
+                              : "border-border bg-background hover:border-destructive/40"
+                          }`}
+                        >
+                          {reason}
                         </button>
                       ))}
                     </div>
                   </div>
-                ) : (
-                  <div className="flex-1 space-y-5 overflow-y-auto px-6 py-6">
-                    {aiMessages.map((message) => (
-                      <div
-                        key={message.id}
-                        className={`flex ${message.role === "user" ? "justify-end" : "justify-start"}`}
-                      >
-                        {message.role === "assistant" && (
-                          <span className="mr-2.5 mt-1 grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary">
-                            <Bot className="h-4 w-4" />
-                          </span>
-                        )}
-                        <div
-                          className={`max-w-[82%] rounded-2xl px-4 py-3 text-sm ${message.role === "user" ? "bg-primary text-primary-foreground shadow-lg shadow-primary/15" : "border border-border/60 bg-secondary/70 text-foreground"}`}
-                        >
-                          {message.role === "assistant" ? (
-                            <MarkdownText text={message.text} />
-                          ) : (
-                            <p className="leading-6">{message.text}</p>
-                          )}
-                        </div>
-                      </div>
-                    ))}
-                    {aiLoading && (
-                      <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                        <span className="grid h-8 w-8 place-items-center rounded-xl bg-primary/10 text-primary">
-                          <Bot className="h-4 w-4" />
-                        </span>
-                        <span className="flex gap-1 rounded-full border border-border/60 bg-secondary/70 px-3 py-2">
-                          <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-primary" />
-                          <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-primary [animation-delay:150ms]" />
-                          <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-primary [animation-delay:300ms]" />
-                        </span>
-                      </div>
-                    )}
-                  </div>
-                )}
 
-                <div className="border-t border-border/70 bg-card/95 px-5 py-4 backdrop-blur">
-                  <form id="ask-ai-form" onSubmit={handleAiSubmit}>
-                    <div className="flex items-end gap-2.5 rounded-2xl border border-border bg-background p-2 shadow-sm transition-all focus-within:border-primary/40 focus-within:ring-4 focus-within:ring-primary/10">
-                      <textarea
-                        value={aiQuestion}
-                        onChange={(event) => setAiQuestion(event.target.value)}
-                        onKeyDown={(event) => {
-                          if (event.key === "Enter" && !event.shiftKey) {
-                            event.preventDefault();
-                            event.currentTarget.form?.requestSubmit();
-                          }
-                        }}
-                        rows={2}
-                        maxLength={500}
-                        placeholder="Ask about this PDF..."
-                        disabled={aiLoading}
-                        className="min-h-12 flex-1 resize-none border-0 bg-transparent px-2 py-2 text-sm outline-none placeholder:text-muted-foreground/70 disabled:opacity-60"
-                      />
-                      <button
-                        type="submit"
-                        disabled={!aiQuestion.trim() || aiLoading}
-                        className="mb-0.5 grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-primary text-primary-foreground shadow-lg shadow-primary/20 transition-transform hover:-translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-50"
-                        aria-label="Send question"
-                      >
-                        {aiLoading ? (
-                          <LoaderCircle className="h-5 w-5 animate-spin" />
-                        ) : (
-                          <Send className="h-5 w-5" />
-                        )}
-                      </button>
-                    </div>
-                    <p className="mt-2 text-center text-[10px] text-muted-foreground">
-                      Enter to send · Shift + Enter for a new line
+                  <div>
+                    <label
+                      htmlFor="report-detail"
+                      className="mb-2 block text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground"
+                    >
+                      Details (optional)
+                    </label>
+
+                    <textarea
+                      id="report-detail"
+                      className="w-full resize-none rounded-2xl border border-border bg-background px-4 py-3 text-sm outline-none transition-all focus:border-primary/50 focus:ring-4 focus:ring-primary/10"
+                      rows={3}
+                      value={reportDetail}
+                      onChange={(event) => setReportDetail(event.target.value)}
+                      placeholder="Help admins understand the problem"
+                      maxLength={1000}
+                      disabled={reportLoading}
+                    />
+
+                    <p className="mt-1 text-right text-[10px] tabular-nums text-muted-foreground">
+                      {reportDetail.length}/1000
                     </p>
-                  </form>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* Rate this PDF */}
-          {note.review_status === "approved" && (
-            <div className="rounded-3xl border border-border/60 bg-card p-6">
-              <div className="flex items-center justify-between">
-                <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
-                  {note.is_owner ? "Your upload" : myRating ? "Your rating" : "Rate this PDF"}
-                </p>
-
-                {ratingLoading && (
-                  <LoaderCircle className="h-4 w-4 animate-spin text-muted-foreground" />
-                )}
-              </div>
-
-              {note.is_owner ? (
-                <p className="mt-2 text-sm text-muted-foreground">
-                  You can't rate your own upload.
-                </p>
-              ) : (
-                <>
-                  <div
-                    className="mt-3 flex items-center gap-1"
-                    onMouseLeave={() => setHoverRating(0)}
-                  >
-                    {[1, 2, 3, 4, 5].map((star) => (
-                      <button
-                        key={star}
-                        type="button"
-                        disabled={!canRate || ratingLoading}
-                        onMouseEnter={() => canRate && setHoverRating(star)}
-                        onClick={() => handleRate(star)}
-                        aria-label={`Rate ${star} star${star === 1 ? "" : "s"}`}
-                        className="rounded-lg p-1 transition-transform duration-150 hover:scale-110 disabled:cursor-default disabled:hover:scale-100"
-                      >
-                        <Star
-                          className={`h-7 w-7 transition-colors ${
-                            activeStars >= star ? "fill-highlight text-highlight" : "text-border"
-                          }`}
-                        />
-                      </button>
-                    ))}
-
-                    <span className="ml-2 text-sm font-medium text-muted-foreground">
-                      {starLabels[activeStars] ?? ""}
-                    </span>
                   </div>
 
-                  {myRating > 0 && (
-                    <p className="mt-2 text-xs text-muted-foreground">
-                      You rated this {myRating} star
-                      {myRating === 1 ? "" : "s"}. Tap a star to change it.
+                  {reportError && (
+                    <p
+                      className="rounded-xl border border-destructive/30 bg-destructive/5 p-2.5 text-xs text-destructive"
+                      role="alert"
+                    >
+                      {reportError}
                     </p>
                   )}
-                </>
-              )}
 
-              {ratingError && (
-                <p
-                  className="mt-3 rounded-xl border border-destructive/30 bg-destructive/5 p-2.5 text-xs text-destructive"
-                  role="alert"
-                >
-                  {ratingError}
-                </p>
-              )}
-            </div>
-          )}
+                  <div className="flex gap-2">
+                    <button
+                      type="submit"
+                      disabled={reportLoading}
+                      className="inline-flex flex-1 items-center justify-center gap-2 rounded-full bg-destructive px-4 py-2.5 text-sm font-medium text-destructive-foreground transition-all hover:-translate-y-0.5 active:scale-95 disabled:opacity-50"
+                    >
+                      {reportLoading ? (
+                        <>
+                          <LoaderCircle className="h-4 w-4 animate-spin" />
+                          Sending
+                        </>
+                      ) : (
+                        "Send report"
+                      )}
+                    </button>
 
-          {/* Report this PDF */}
-          {!reportSent ? (
-            reportFormOpen ? (
-              <form
-                className="animate-in fade-in slide-in-from-top-1 space-y-4 rounded-3xl border border-destructive/20 bg-card p-6"
-                onSubmit={handleReportSubmit}
-              >
-                <div className="flex items-center gap-2 text-sm font-semibold">
-                  <Flag className="h-4 w-4 text-destructive" /> Report a problem
-                </div>
-
-                <div>
-                  <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
-                    Reason
-                  </p>
-
-                  <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Reason">
-                    {REASONS.map((reason) => (
-                      <button
-                        key={reason}
-                        type="button"
-                        role="radio"
-                        aria-checked={reportReason === reason}
-                        disabled={reportLoading}
-                        onClick={() => setReportReason(reason)}
-                        className={`rounded-full border px-3 py-1 text-xs font-medium transition-all ${
-                          reportReason === reason
-                            ? "border-destructive bg-destructive text-destructive-foreground"
-                            : "border-border bg-background hover:border-destructive/40"
-                        }`}
-                      >
-                        {reason}
-                      </button>
-                    ))}
+                    <button
+                      type="button"
+                      onClick={() => setReportFormOpen(false)}
+                      disabled={reportLoading}
+                      className="rounded-full border border-border px-4 py-2.5 text-sm font-medium transition-all hover:bg-muted active:scale-95"
+                    >
+                      Cancel
+                    </button>
                   </div>
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="report-detail"
-                    className="mb-2 block text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground"
-                  >
-                    Details (optional)
-                  </label>
-
-                  <textarea
-                    id="report-detail"
-                    className="w-full resize-none rounded-2xl border border-border bg-background px-4 py-3 text-sm outline-none transition-colors focus:border-primary/50 focus:ring-2 focus:ring-primary/15"
-                    rows={3}
-                    value={reportDetail}
-                    onChange={(event) => setReportDetail(event.target.value)}
-                    placeholder="Help admins understand the problem"
-                    maxLength={1000}
-                    disabled={reportLoading}
-                  />
-
-                  <p className="mt-1 text-right text-[10px] tabular-nums text-muted-foreground">
-                    {reportDetail.length}/1000
-                  </p>
-                </div>
-
-                {reportError && (
-                  <p
-                    className="rounded-xl border border-destructive/30 bg-destructive/5 p-2.5 text-xs text-destructive"
-                    role="alert"
-                  >
-                    {reportError}
-                  </p>
-                )}
-
-                <div className="flex gap-2">
-                  <button
-                    type="submit"
-                    disabled={reportLoading}
-                    className="inline-flex flex-1 items-center justify-center gap-2 rounded-full bg-destructive px-4 py-2.5 text-sm font-medium text-destructive-foreground transition-opacity disabled:opacity-50"
-                  >
-                    {reportLoading ? (
-                      <>
-                        <LoaderCircle className="h-4 w-4 animate-spin" />
-                        Sending
-                      </>
-                    ) : (
-                      "Send report"
-                    )}
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setReportFormOpen(false)}
-                    disabled={reportLoading}
-                    className="rounded-full border border-border px-4 py-2.5 text-sm font-medium transition-colors hover:bg-muted"
-                  >
-                    Cancel
-                  </button>
-                </div>
-              </form>
+                </form>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setReportFormOpen(true)}
+                  className="flex w-full items-center justify-center gap-2 rounded-full py-2 text-xs font-medium text-muted-foreground transition-colors hover:text-destructive"
+                >
+                  <Flag className="h-3.5 w-3.5" /> Report this {isVideo ? "video" : "PDF"}
+                </button>
+              )
             ) : (
-              <button
-                type="button"
-                onClick={() => setReportFormOpen(true)}
-                className="flex w-full items-center justify-center gap-2 rounded-full py-2 text-xs font-medium text-muted-foreground transition-colors hover:text-destructive"
-              >
-                <Flag className="h-3.5 w-3.5" /> Report this PDF
-              </button>
-            )
-          ) : (
-            <div className="flex items-center gap-3 rounded-3xl border border-success/30 bg-success/5 p-4 text-sm">
-              <CheckCircle2 className="h-5 w-5 shrink-0 text-success" />
-              <span>Thanks — your report was sent to the admins.</span>
+              <div className="animate-in fade-in zoom-in-95 flex items-center gap-3 rounded-3xl border border-success/30 bg-success/5 p-4 text-sm">
+                <CheckCircle2 className="h-5 w-5 shrink-0 text-success" />
+                <span>Thanks — your report was sent to the admins.</span>
+              </div>
+            )}
+          </aside>
+
+          {/* Comments (left column, second row) */}
+          {note.review_status === "approved" && (
+            <div className="min-w-0 lg:col-start-1 lg:row-start-2">
+              <CommentsSection noteId={note.id} />
             </div>
           )}
-        </aside>
+        </div>
       </div>
-
-      {/* Comments section */}
-      {note.review_status === "approved" && <CommentsSection noteId={note.id} />}
     </div>
   );
 }

@@ -4,9 +4,9 @@ from django.db import models
 class NotesDailyViews(models.Model):
     note = models.ForeignKey("hub.Note", models.DO_NOTHING, db_column="note_id")
     viewer = models.ForeignKey("hub.HubUser", models.DO_NOTHING, db_column="viewer_id")
-    date = models.DateField()
-    views = models.IntegerField()
+    view_date = models.DateField()
+    created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         managed = False
-        db_table = "notes_daily_views"
+        db_table = "note_daily_views"

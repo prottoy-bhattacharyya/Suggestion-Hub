@@ -22,3 +22,9 @@ mysqldump -h 127.0.0.1 -P 3306 -u root -p --single-transaction --default-charact
 docker exec -i sh_db sh -c "mkdir backup"
 docker cp backup.sql sh_db:/backup/backup.sql
 docker exec -i sh_db sh -c 'mysql -uroot -p1234 --default-character-set=utf8mb4 suggestion_hub < /backup/backup.sql'
+
+# Generate AI Tags for PDF
+uv run python manage.py generate_note_tags --dry-run 
+uv run python manage.py generate_note_tags
+uv run python manage.py generate_note_tags --limit 20
+uv run python manage.py generate_note_tags --note-id 123

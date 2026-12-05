@@ -126,15 +126,26 @@ def get_review_logs(request):
     if not session_user:
         return JsonResponse({"status": "error", "message": "User not logged in."}, status=401)
 
-    if session_user["role"] != "teacher":
-        return JsonResponse({"status": "error", "message": "Only teachers can view review logs."}, status=403)
+    teacher_id_param = request.GET.get("teacher_id")
+    if teacher_id_param is None or teacher_id_param == "":
+        if session_user["role"] != "teacher":
+            return JsonResponse({"status": "error", "message": "Only teachers can view review logs."}, status=403)
+        teacher_id = session_user["id"]
+        decision_filter = ""
+        params = [teacher_id]
+    else:
+        try:
+            teacher_id = int(teacher_id_param)
+        except (TypeError, ValueError):
+            return JsonResponse({"status": "error", "message": "Invalid teacher_id."}, status=400)
+        decision_filter = "AND r.decision IN ('approved', 'rejected')"
+        params = [teacher_id]
 
-    teacher_id = session_user["id"]
     conn = get_db_connection()
     with conn.cursor(dictionary=True) as cursor:
         try:
             cursor.execute(
-                """
+                f"""
                 SELECT
                     r.id, r.note_id, r.decision, r.comment, r.created_at,
                     n.title AS note_title, n.course_id, c.code AS course_code
@@ -142,8 +153,10 @@ def get_review_logs(request):
                 JOIN notes n ON r.note_id = n.id
                 JOIN courses c ON n.course_id = c.id
                 WHERE r.teacher_id = %s
+                {decision_filter}
+                ORDER BY r.created_at DESC, r.id DESC
                 """,
-                (teacher_id,)
+                params
             )
             review_logs = cursor.fetchall()
             return JsonResponse({"status": "success", "review_logs": review_logs})

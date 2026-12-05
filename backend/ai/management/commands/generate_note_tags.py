@@ -52,8 +52,11 @@ class Command(BaseCommand):
                 self.stdout.write(self.style.WARNING(f"  missing file: {abs_path}"))
                 continue
             
-            tag_note_pdf(note_id, abs_path)  # updates note_ai_tags to ready/failed
-            self.stdout.write(self.style.SUCCESS(f"  tagged note {note_id}"))
+            ok = tag_note_pdf(note_id, abs_path)  # updates note_ai_tags to ready/failed
+            if ok:
+                self.stdout.write(self.style.SUCCESS(f"  tagged note {note_id}"))
+            else:
+                self.stdout.write(self.style.ERROR(f"  failed to tag note {note_id}"))
 
         if options["dry_run"]:
             self.stdout.write(self.style.WARNING("Dry run; no changes made."))

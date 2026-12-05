@@ -20,6 +20,7 @@ import {
   Users,
   Mail,
   Trophy,
+  History,
 } from "lucide-react";
 
 import { NoteCard, type Note as PdfCardNote } from "@/components/PdfCard";
@@ -94,6 +95,21 @@ type FollowListResponse = {
   status: string;
   followers?: FollowProfile[];
   following?: FollowProfile[];
+};
+
+type ReviewLog = {
+  id: number;
+  note_id: number;
+  note_title: string;
+  course_code: string;
+  decision: "approved" | "rejected" | "pending";
+  comment?: string | null;
+  created_at: string;
+};
+
+type ReviewLogsResponse = {
+  status: string;
+  review_logs: ReviewLog[];
 };
 
 export const Route = createFileRoute("/profile/$id")({
@@ -178,8 +194,12 @@ function Profile() {
   const [notes, setNotes] = useState<ProfileNote[]>([]);
   const [notesLoading, setNotesLoading] = useState(true);
   const [notesError, setNotesError] = useState("");
+  const [reviewLogs, setReviewLogs] = useState<ReviewLog[]>([]);
+  const [reviewLogsLoading, setReviewLogsLoading] = useState(false);
+  const [reviewLogsError, setReviewLogsError] = useState("");
+  const [reviewLogsFetchedFor, setReviewLogsFetchedFor] = useState<number | null>(null);
 
-  const [tab, setTab] = useState<"approved" | "pending" | "rejected">("approved");
+  const [tab, setTab] = useState<"approved" | "pending" | "rejected" | "reviews">("approved");
 
   useEffect(() => {
     setFollowersCount(profile.followers);
@@ -198,6 +218,10 @@ function Profile() {
     setAvatarPreview(null);
     setAvatarError("");
     setAvatarUploading(false);
+    setReviewLogs([]);
+    setReviewLogsError("");
+    setReviewLogsLoading(false);
+    setReviewLogsFetchedFor(null);
   }, [profile.followers, profile.following, user.id, user.avatar_url, isMe]);
 
   useEffect(() => {
@@ -205,6 +229,55 @@ function Profile() {
       if (avatarPreview) URL.revokeObjectURL(avatarPreview);
     };
   }, [avatarPreview]);
+
+  useEffect(() => {
+    if (!isTeacher) return;
+    if (tab !== "reviews") return;
+    if (reviewLogsFetchedFor === user.id) return;
+
+    let cancelled = false;
+
+    async function fetchReviewLogs() {
+      setReviewLogsLoading(true);
+      setReviewLogsError("");
+
+      try {
+        const { data } = await api.get<ReviewLogsResponse>("/review/get_review_logs/", {
+          params: { teacher_id: user.id },
+        });
+
+        if (!cancelled) {
+          if (data.status === "success") {
+            setReviewLogs(
+              (data.review_logs ?? []).filter(
+                (item) => item.decision === "approved" || item.decision === "rejected",
+              ),
+            );
+            setReviewLogsFetchedFor(user.id);
+          } else {
+            setReviewLogs([]);
+            setReviewLogsError("Unable to load review history.");
+          }
+        }
+      } catch (error) {
+        console.error("Could not load review history:", error);
+        if (!cancelled) {
+          setReviewLogs([]);
+          setReviewLogsError("Unable to load review history. Please try again.");
+        }
+      } finally {
+        if (!cancelled) {
+          setReviewLogsLoading(false);
+        }
+      }
+    }
+
+    fetchReviewLogs();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [user.id, isTeacher, tab, reviewLogsFetchedFor]);
 
   // Fetch notes belonging to this profile.
   useEffect(() => {
@@ -531,7 +604,29 @@ function Profile() {
     },
   ];
 
-  const sectionProps = {
+  const profileTabs = isTeacher
+    ? isMe
+      ? [
+          ...tabs,
+          {
+            key: "reviews" as const,
+            label: "Review history",
+            count: reviewLogsFetchedFor === user.id ? reviewLogs.length : null,
+            Icon: History,
+          },
+        ]
+      : [
+          { key: "approved" as const, label: "Approved", count: approvedNotes.length, Icon: CheckCircle2 },
+          {
+            key: "reviews" as const,
+            label: "Review history",
+            count: reviewLogsFetchedFor === user.id ? reviewLogs.length : null,
+            Icon: History,
+          },
+        ]
+    : tabs;
+
+  const sectionPropsByKey = {
     approved: {
       title: isMe ? "Approved notes" : "Published notes",
       description: "Approved and visible to everyone.",
@@ -548,9 +643,12 @@ function Profile() {
       title: "Not approved",
       description: "Check the reason on each note before re-uploading.",
       notes: rejectedNotes,
-      emptyMessage: "No rejected notes — nice work.",
+      emptyMessage: "No rejected notes - nice work.",
     },
-  }[isMe ? tab : "approved"];
+  } as const;
+
+  const activeUploadTab = tab === "reviews" ? "approved" : tab;
+  const sectionProps = sectionPropsByKey[isMe ? activeUploadTab : "approved"];
 
   return (
     <main className="mx-auto max-w-7xl px-4 py-6 sm:px-8 sm:py-10">
@@ -896,13 +994,13 @@ function Profile() {
             )}
           </div>
 
-          {isMe && !notesLoading && !notesError && (
+          {((isMe && !notesLoading && !notesError) || (!isMe && isTeacher)) && (
             <div
               className="mt-5 flex flex-wrap gap-1 border-b border-border pb-2"
               role="group"
-              aria-label="Upload review status"
+              aria-label={isMe ? "Upload review status" : "Profile sections"}
             >
-              {tabs.map(({ key, label, count, Icon }) => (
+              {profileTabs.map(({ key, label, count, Icon }) => (
                 <Button
                   key={key}
                   type="button"
@@ -916,39 +1014,122 @@ function Profile() {
                 >
                   <Icon aria-hidden="true" />
                   {label}
-                  <span className="ml-1 tabular-nums opacity-70">{count}</span>
+                  {typeof count === "number" && <span className="ml-1 tabular-nums opacity-70">{count}</span>}
                 </Button>
               ))}
             </div>
           )}
 
-          {notesLoading && (
-            <div role="status" aria-label="Loading uploads" className="mt-6 space-y-4">
-              {Array.from({ length: 3 }).map((_, index) => (
-                <div
-                  key={index}
-                  aria-hidden="true"
-                  className="flex gap-4 rounded-lg border border-border p-5 motion-safe:animate-pulse"
-                >
-                  <div className="h-16 w-12 shrink-0 rounded-md bg-muted" />
-                  <div className="flex-1 space-y-3">
-                    <div className="h-4 w-2/3 rounded bg-muted" />
-                    <div className="h-3 w-1/3 rounded bg-muted" />
-                    <div className="h-3 w-1/2 rounded bg-muted" />
-                  </div>
+          {tab === "reviews" && isTeacher ? (
+            <div className="mt-6">
+              <div className="mb-5">
+                <h3 className="text-sm font-medium">Review history</h3>
+                <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                  Notes this teacher has accepted or rejected.
+                </p>
+              </div>
+
+              {reviewLogsLoading && (
+                <div role="status" aria-label="Loading review history" className="space-y-3">
+                  {Array.from({ length: 3 }).map((_, index) => (
+                    <div key={index} aria-hidden="true" className="rounded-lg border border-border p-4 motion-safe:animate-pulse">
+                      <div className="h-4 w-2/3 rounded bg-muted" />
+                      <div className="mt-2 h-3 w-1/3 rounded bg-muted" />
+                    </div>
+                  ))}
                 </div>
-              ))}
+              )}
+
+              {!reviewLogsLoading && reviewLogsError && (
+                <p role="alert" className="border-l-2 border-destructive bg-destructive/5 p-4 text-sm text-destructive">
+                  {reviewLogsError}
+                </p>
+              )}
+
+              {!reviewLogsLoading && !reviewLogsError && reviewLogs.length === 0 && (
+                <div className="flex min-h-40 flex-col items-center justify-center border-y border-dashed border-border px-4 text-center">
+                  <Inbox className="mb-4 size-8 text-muted-foreground" strokeWidth={1.25} aria-hidden="true" />
+                  <p className="text-sm font-medium">No review history yet.</p>
+                </div>
+              )}
+
+              {!reviewLogsLoading && !reviewLogsError && reviewLogs.length > 0 && (
+                <div className="space-y-3">
+                  {reviewLogs.map((item) => {
+                    const approved = item.decision === "approved";
+                    return (
+                      <div key={item.id} className="rounded-lg border border-border p-4">
+                        <div className="flex flex-wrap items-start justify-between gap-3">
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className={`inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium ${approved ? "bg-accent text-accent-foreground" : "bg-destructive/10 text-destructive"}`}>
+                                {approved ? (
+                                  <CheckCircle2 className="size-3.5" aria-hidden="true" />
+                                ) : (
+                                  <XCircle className="size-3.5" aria-hidden="true" />
+                                )}
+                                {approved ? "Approved" : "Rejected"}
+                              </span>
+                              {item.course_code && (
+                                <span className="text-xs text-muted-foreground">
+                                  {item.course_code}
+                                </span>
+                              )}
+                            </div>
+                            <Link
+                              to="/pdf/$id"
+                              params={{ id: String(item.note_id) }}
+                              className="mt-2 block font-medium hover:text-primary"
+                            >
+                              {item.note_title}
+                            </Link>
+                            {item.comment && (
+                              <p className="mt-2 text-sm leading-relaxed text-muted-foreground break-words">
+                                {item.comment}
+                              </p>
+                            )}
+                          </div>
+                          <span className="shrink-0 text-xs text-muted-foreground">
+                            {new Date(item.created_at).toLocaleDateString()}
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
+          ) : (
+            <>
+              {notesLoading && (
+                <div role="status" aria-label="Loading uploads" className="mt-6 space-y-4">
+                  {Array.from({ length: 3 }).map((_, index) => (
+                    <div
+                      key={index}
+                      aria-hidden="true"
+                      className="flex gap-4 rounded-lg border border-border p-5 motion-safe:animate-pulse"
+                    >
+                      <div className="h-16 w-12 shrink-0 rounded-md bg-muted" />
+                      <div className="flex-1 space-y-3">
+                        <div className="h-4 w-2/3 rounded bg-muted" />
+                        <div className="h-3 w-1/3 rounded bg-muted" />
+                        <div className="h-3 w-1/2 rounded bg-muted" />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {!notesLoading && notesError && (
+                <p
+                  role="alert"
+                  className="mt-6 border-l-2 border-destructive bg-destructive/5 p-4 text-sm text-destructive"
+                >
+                  {notesError}
+                </p>
+              )}
+              {!notesLoading && !notesError && <NotesSection {...sectionProps} showStatus={isMe} />}
+            </>
           )}
-          {!notesLoading && notesError && (
-            <p
-              role="alert"
-              className="mt-6 border-l-2 border-destructive bg-destructive/5 p-4 text-sm text-destructive"
-            >
-              {notesError}
-            </p>
-          )}
-          {!notesLoading && !notesError && <NotesSection {...sectionProps} showStatus={isMe} />}
         </section>
       </div>
     </main>

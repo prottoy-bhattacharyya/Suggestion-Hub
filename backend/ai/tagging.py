@@ -222,8 +222,8 @@ def tag_note_pdf(note_id, absolute_pdf_path):
         text = extract_pdf_text(absolute_pdf_path)
         if not text.strip():
             upsert_note_ai_tags(note_id, status="failed", tags=[], error_message="No readable text found in PDF.")
-            logger.error(f"Failed to tag note {note_id}: No readable text found in PDF.")
-            return
+            logger.warning("AI tagging failed for note %s: no readable text", note_id)
+            return False
         result, meta = generate_note_tags(text)
         upsert_note_ai_tags(
             note_id,
@@ -231,15 +231,18 @@ def tag_note_pdf(note_id, absolute_pdf_path):
             subject=result["subject"],
             summary=result["summary"],
             tags=result["tags"],
-            model_provider=meta.get("provider"),
-            model_name=meta.get("model"),
+            model_provider=meta["provider"],
+            model_name=meta["model"],
+            error_message=None,
         )
+        return True
     except Exception as error:
+        logger.exception("AI tagging failed for note %s", note_id)
         try:
             upsert_note_ai_tags(note_id, status="failed", tags=[], error_message=str(error))
-            logger.error(f"Failed to tag note {note_id}: {str(error)}")
         except Exception:
-            pass
+            logger.exception("Failed to persist AI tagging failure for note %s", note_id)
+        return False
 
 
 def start_note_ai_tagging(note_id, absolute_pdf_path):

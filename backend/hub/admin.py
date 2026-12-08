@@ -88,3 +88,9 @@ class ReportAdmin(admin.ModelAdmin):
     def get_list_display(self, request):
         return [field.name for field in self.model._meta.fields]
     list_filter = ("status",)
+
+@admin.register(TeacherSpecialization)
+class TeacherSpecializationAdmin(admin.ModelAdmin):
+    def get_list_display(self, request):
+        return [field.name for field in self.model._meta.fields]
+    search_fields=("teacher__full_name","tags")

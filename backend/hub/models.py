@@ -156,3 +156,19 @@ class Report(models.Model):
     class Meta:
         managed = False
         db_table = "reports"
+
+class TeacherSpecialization(models.Model):
+    teacher_id = models.OneToOneField(
+        HubUser, models.DO_NOTHING, 
+        db_column="teacher_id",
+        primary_key=True,
+        related_name="+",
+        limit_choices_to={"role": "teacher"}
+    )
+    tags = models.JSONField()
+    created_at = models.DateTimeField()
+    updated_at = models.DateTimeField()
+
+    class Meta:
+        managed = False
+        db_table = "teacher_specializations"

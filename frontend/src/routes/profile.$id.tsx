@@ -53,6 +53,7 @@ type ProfileData = {
     designation?: string | null;
     employee_id?: string | null;
     avatar_url?: string | null;
+    specializations?: string[] | null;
   };
   followers: number;
   following: number;
@@ -560,6 +561,15 @@ function Profile() {
                   icon: BookOpen,
                   label: "Courses",
                   value: courses.join(", "),
+                },
+              ]
+            : []),
+          ...((user.specializations ?? []).length > 0
+            ? [
+                {
+                  icon: BookOpen,
+                  label: "Specialization",
+                  value: (user.specializations ?? []).join(", "),
                 },
               ]
             : []),

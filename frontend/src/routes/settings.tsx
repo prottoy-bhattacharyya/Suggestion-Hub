@@ -27,6 +27,7 @@ type SettingsUser = SessionUser & {
   section?: string | null;
   designation?: string | null;
   employee_id?: string | null;
+  specializations?: string[] | null;
 };
 
 type FormState = {
@@ -35,6 +36,7 @@ type FormState = {
   departmentId: string;
   studentId: string;
   section: string;
+  specializations: string[];
 };
 
 const emptyForm: FormState = {
@@ -43,6 +45,7 @@ const emptyForm: FormState = {
   departmentId: "",
   studentId: "",
   section: "",
+  specializations: [],
 };
 
 export const Route = createFileRoute("/settings")({
@@ -66,6 +69,8 @@ const labelClass = "text-xs font-semibold uppercase tracking-[0.12em] text-muted
 function SettingsPage() {
   const [user, setUser] = useState<SettingsUser | null>(null);
   const [departments, setDepartments] = useState<Department[]>([]);
+  const [availableSpecializations, setAvailableSpecializations] = useState<string[]>([]);
+  const [tagQuery, setTagQuery] = useState("");
   const [form, setForm] = useState<FormState>(emptyForm);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -89,8 +94,20 @@ function SettingsPage() {
         }
 
         const loadedUser = meResponse.data.user as SettingsUser;
+        let tags: string[] = [];
+        if (loadedUser.role === "teacher") {
+          try {
+            const tagsResponse = await api.get<{ tags?: string[] }>(
+              "/accounts/profile/specialization-tags/",
+            );
+            tags = Array.isArray(tagsResponse.data.tags) ? tagsResponse.data.tags : [];
+          } catch {
+            tags = [];
+          }
+        }
         setUser(loadedUser);
         setDepartments(departmentsResponse.data.departments ?? []);
+        setAvailableSpecializations(tags);
         setForm({
           fullName: loadedUser.full_name ?? "",
           email: loadedUser.email ?? "",
@@ -100,6 +117,9 @@ function SettingsPage() {
               : String(loadedUser.department_id),
           studentId: loadedUser.student_id ?? "",
           section: loadedUser.section ?? "",
+          specializations: Array.isArray(loadedUser.specializations)
+            ? loadedUser.specializations
+            : [],
         });
       } catch (err) {
         if (active) {
@@ -118,8 +138,20 @@ function SettingsPage() {
 
   const isStudent = user?.role === "student";
 
-  function updateField(key: keyof FormState, value: string) {
-    setForm((previous) => ({ ...previous, [key]: value }));
+  function updateField(key: keyof FormState, value: string | string[]) {
+    setForm((previous) => ({ ...previous, [key]: value } as FormState));
+  }
+
+  function toggleSpecialization(tag: string) {
+    setForm((previous) => {
+      const has = previous.specializations.includes(tag);
+      return {
+        ...previous,
+        specializations: has
+          ? previous.specializations.filter((item) => item !== tag)
+          : [...previous.specializations, tag],
+      };
+    });
   }
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
@@ -146,6 +178,7 @@ function SettingsPage() {
               section: form.section.trim(),
             }
           : {}),
+        ...(user?.role === "teacher" ? { specializations: form.specializations } : {}),
       };
 
       const response = await api.post("/accounts/profile/update/", payload, {
@@ -166,6 +199,9 @@ function SettingsPage() {
             : String(updatedUser.department_id),
         studentId: updatedUser.student_id ?? "",
         section: updatedUser.section ?? "",
+        specializations: Array.isArray(updatedUser.specializations)
+          ? updatedUser.specializations
+          : form.specializations,
       });
       setSuccess("Your settings have been saved.");
       notifyAuthChange();
@@ -315,6 +351,74 @@ function SettingsPage() {
                     maxLength={10}
                     placeholder="e.g. A"
                   />
+                </div>
+              </section>
+            )}
+
+            {user?.role === "teacher" && (
+              <section>
+                <div className="flex items-center justify-between gap-3">
+                  <label className={labelClass} htmlFor="settings-specialization-search">
+                    Specializations
+                  </label>
+                  <span className="text-xs text-muted-foreground">
+                    {form.specializations.length} selected
+                  </span>
+                </div>
+                <p className="mt-1.5 text-xs text-muted-foreground">
+                  Select from tags generated from uploaded PDFs. These appear under Courses on your profile.
+                </p>
+                <input
+                  id="settings-specialization-search"
+                  className={fieldClass}
+                  value={tagQuery}
+                  onChange={(event) => setTagQuery(event.target.value)}
+                  placeholder="Search tags..."
+                />
+
+                {form.specializations.length > 0 && (
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {form.specializations.map((tag) => (
+                      <button
+                        key={tag}
+                        type="button"
+                        onClick={() => toggleSpecialization(tag)}
+                        className="inline-flex items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-3 py-1 text-xs font-medium text-primary"
+                      >
+                        {tag}
+                        <span aria-hidden="true">×</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                <div className="mt-3 max-h-56 overflow-y-auto rounded-xl border border-border/60 bg-background p-2">
+                  {availableSpecializations
+                    .filter((tag) => tag.toLowerCase().includes(tagQuery.trim().toLowerCase()))
+                    .map((tag) => {
+                      const checked = form.specializations.includes(tag);
+                      return (
+                        <label
+                          key={tag}
+                          className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-muted/50"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => toggleSpecialization(tag)}
+                            className="size-4 rounded border-border"
+                          />
+                          <span>{tag}</span>
+                        </label>
+                      );
+                    })}
+                  {availableSpecializations.filter((tag) =>
+                    tag.toLowerCase().includes(tagQuery.trim().toLowerCase()),
+                  ).length === 0 && (
+                    <p className="px-2 py-3 text-sm text-muted-foreground">
+                      No matching tags yet. Tags appear after PDFs are uploaded and AI tagging completes.
+                    </p>
+                  )}
                 </div>
               </section>
             )}

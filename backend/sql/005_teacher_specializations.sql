@@ -1,0 +1,10 @@
+﻿CREATE TABLE IF NOT EXISTS teacher_specializations (
+  teacher_id  INT UNSIGNED NOT NULL,
+  tags        JSON NOT NULL,
+  created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (teacher_id),
+  CONSTRAINT fk_teacher_specializations_teacher
+    FOREIGN KEY (teacher_id) REFERENCES users (id)
+    ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB;

@@ -11,6 +11,7 @@ urlpatterns = [
     path('profile/me', views.me, name='my_profile'),
     path('profile/avatar/', views.upload_avatar, name='upload-avatar'),
     path('profile/update/', views.update_profile, name='update-profile'),
+    path('profile/specialization-tags/', views.specialization_tags, name='specialization-tags'),
     path('avatar/<int:user_id>/', views.user_avatar, name='user-avatar'),
     # path('forgot_password/', views.forgot_password, name='forgot_password'),
     

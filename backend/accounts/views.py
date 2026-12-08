@@ -16,6 +16,72 @@ from core.utils import (
 )
 from rankings.service import rebuild_rank_positions
 
+
+def _normalize_specialization_tags(raw_tags):
+    if not isinstance(raw_tags, list):
+        return None
+
+    tags = []
+    seen = set()
+    for item in raw_tags:
+        if not isinstance(item, str):
+            return None
+        tag = " ".join(item.split()).strip()
+        if not tag:
+            continue
+        if len(tag) > 100:
+            return None
+        key = tag.casefold()
+        if key in seen:
+            continue
+        seen.add(key)
+        tags.append(tag)
+        if len(tags) > 30:
+            return None
+    return tags
+
+
+def _get_teacher_specializations(cursor, teacher_id):
+    cursor.execute(
+        "SELECT tags FROM teacher_specializations WHERE teacher_id = %s",
+        (teacher_id,),
+    )
+    row = cursor.fetchone()
+    if not row or not row.get("tags"):
+        return []
+    tags = row["tags"]
+    if isinstance(tags, str):
+        try:
+            tags = json.loads(tags)
+        except json.JSONDecodeError:
+            return []
+    if not isinstance(tags, list):
+        return []
+    cleaned = []
+    for item in tags:
+        if isinstance(item, str):
+            tag = " ".join(item.split()).strip()
+            if tag:
+                cleaned.append(tag)
+    return cleaned
+
+
+def _get_available_specialization_tags(cursor):
+    cursor.execute(
+        """
+        SELECT DISTINCT TRIM(jt.tag) AS tag
+        FROM note_ai_tags t
+        JOIN notes n ON n.id = t.note_id
+        JOIN JSON_TABLE(t.tags, '$[*]' COLUMNS(tag VARCHAR(100) PATH '$')) jt
+        WHERE t.status = 'ready'
+          AND n.file_type = 'pdf'
+          AND jt.tag IS NOT NULL
+          AND TRIM(jt.tag) <> ''
+        ORDER BY tag
+        """
+    )
+    return [row["tag"] for row in cursor.fetchall() if row.get("tag")]
+
 # Create your views here.
 def csrf(request):
     return JsonResponse({"csrfToken": get_token(request)})
@@ -109,6 +175,8 @@ def me(request):
                 status=404
             )
 
+        specializations = _get_teacher_specializations(cursor, user["id"])
+
     
     
     if not user_verification['is_active']:
@@ -145,6 +213,10 @@ def me(request):
             if key in user_verification:
                 user[key] = user_verification[key]
         user["avatar_url"] = avatar_url(request, user["id"], user_verification["avatar"])
+        if user_verification["role"] == "teacher":
+            user["specializations"] = specializations
+        else:
+            user["specializations"] = []
         request.session['user'] = user
         return JsonResponse(
             {
@@ -253,6 +325,25 @@ def logout(request):
     return JsonResponse({"status": "success", "message": "Logged out."})
 
 
+def specialization_tags(request):
+    if request.method != "GET":
+        return JsonResponse({"status": "failed", "error": "Invalid request method."}, status=405)
+
+    session_user = request.session.get("user")
+    if not session_user:
+        return JsonResponse({"status": "failed", "error": "You need to login first."}, status=401)
+
+    conn = get_db_connection()
+    try:
+        with conn.cursor(dictionary=True) as cursor:
+            tags = _get_available_specialization_tags(cursor)
+        return JsonResponse({"status": "success", "tags": tags})
+    except Exception:
+        return JsonResponse({"status": "failed", "message": "Unable to load specialization tags."}, status=500)
+    finally:
+        conn.close()
+
+
 def update_profile(request):
     if request.method != "POST":
         return JsonResponse({"status": "failed", "message": "Invalid request method."}, status=405)
@@ -345,6 +436,33 @@ def update_profile(request):
                 student_id = db_user["student_id"]
                 section = db_user["section"]
 
+            specializations = None
+            if "specializations" in data:
+                if role != "teacher":
+                    return JsonResponse(
+                        {"status": "failed", "message": "Specializations can only be set by teachers."},
+                        status=400,
+                    )
+                specializations = _normalize_specialization_tags(data.get("specializations"))
+                if specializations is None:
+                    return JsonResponse(
+                        {"status": "failed", "message": "Select valid specialization tags."},
+                        status=400,
+                    )
+                available_tags = _get_available_specialization_tags(cursor)
+                available_map = {tag.casefold(): tag for tag in available_tags}
+                resolved = []
+                for tag in specializations:
+                    canonical = available_map.get(tag.casefold())
+                    if not canonical:
+                        return JsonResponse(
+                            {"status": "failed", "message": f"Unknown specialization tag: {tag}"},
+                            status=400,
+                        )
+                    if canonical not in resolved:
+                        resolved.append(canonical)
+                specializations = resolved
+
             cursor.execute(
                 "SELECT COUNT(*) AS total FROM users WHERE email = %s AND id <> %s",
                 (email, user_id),
@@ -376,6 +494,21 @@ def update_profile(request):
                 """,
                 (full_name, email, department_id, student_id, section, user_id),
             )
+            if specializations is not None:
+                if specializations:
+                    cursor.execute(
+                        """
+                        INSERT INTO teacher_specializations (teacher_id, tags)
+                        VALUES (%s, %s)
+                        ON DUPLICATE KEY UPDATE tags = VALUES(tags)
+                        """,
+                        (user_id, json.dumps(specializations)),
+                    )
+                else:
+                    cursor.execute(
+                        "DELETE FROM teacher_specializations WHERE teacher_id = %s",
+                        (user_id,),
+                    )
             if department_changed:
                 rebuild_rank_positions(cursor=cursor)
         conn.commit()
@@ -399,9 +532,18 @@ def update_profile(request):
         updated_user["student_id"] = student_id
         updated_user["intake"] = db_user["intake"]
         updated_user["section"] = section
+        updated_user["specializations"] = []
     else:
         updated_user["designation"] = db_user["designation"]
         updated_user["employee_id"] = db_user["employee_id"]
+        if specializations is None:
+            conn2 = get_db_connection()
+            try:
+                with conn2.cursor(dictionary=True) as cursor2:
+                    specializations = _get_teacher_specializations(cursor2, user_id)
+            finally:
+                conn2.close()
+        updated_user["specializations"] = specializations
     request.session["user"] = updated_user
 
     return JsonResponse(
@@ -448,6 +590,7 @@ def profile(request, user_id):
     following = cursor.fetchone()["total"]
 
     courses = []
+    specializations = []
     if user["role"] == "teacher":
         cursor.execute(
             """
@@ -460,6 +603,7 @@ def profile(request, user_id):
             (user_id,),
         )
         courses = [row["code"] for row in cursor.fetchall()]
+        specializations = _get_teacher_specializations(cursor, user_id)
 
     cursor.execute(
         """
@@ -495,6 +639,7 @@ def profile(request, user_id):
         }
 
     user["avatar_url"] = avatar_url(request, user["id"], user.pop("avatar", None))
+    user["specializations"] = specializations
 
     cursor.close()
     conn.close()

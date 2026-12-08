@@ -1,4 +1,4 @@
--- =====================================================================
+﻿-- =====================================================================
 -- Suggestion Hub: Notes and Suggestions Sharing Platform: MySQL schema
 -- Target: MySQL 8.0+ (InnoDB, utf8mb4)
 -- Usage:  mysql -u root -p < schema.sql

@@ -1,7 +1,7 @@
 from django.db import models
 
 # Create your models here.
-class NotesDailyViews(models.Model):
+class NotesDailyView(models.Model):
     note = models.ForeignKey("hub.Note", models.DO_NOTHING, db_column="note_id")
     viewer = models.ForeignKey("hub.HubUser", models.DO_NOTHING, db_column="viewer_id")
     view_date = models.DateField()

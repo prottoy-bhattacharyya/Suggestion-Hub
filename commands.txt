@@ -12,8 +12,19 @@ docker compose up --build
 docker compose up
 
 # If Docker compose shows error ( Windows )
-Copy-Item "C:\Program Files\Docker\Docker\resources\cli-plugins\docker-compose.exe" `
-"$env:USERPROFILE\.docker\cli-plugins\docker-compose.exe"
+Copy-Item "C:\Program Files\Docker\Docker\resources\cli-plugins\docker-compose.exe" "$env:USERPROFILE\.docker\cli-plugins\docker-compose.exe"
+
+# Error on Docker DB
+# while restroring my db showing ERROR 3546 (HY000) at line 24: @@GLOBAL.GTID PURGED cannot be changed: the added gtid set must not overlap with @@GLOBAL.GTID_EXECUTED
+
+```myql
+STOP REPLICA;
+RESET BINARY LOGS AND GTIDS;
+```
+# Verify stid executed is empty:
+SELECT @GLOBAL..gtid_executed;
+
+# Re-run your database import.
 
 # Create Backup of DB
 mysqldump -h 127.0.0.1 -P 3306 -u root -p --single-transaction --default-character-set=utf8mb4 --result-file=backup.sql suggestion_hub
@@ -28,3 +39,6 @@ uv run python manage.py generate_note_tags --dry-run
 uv run python manage.py generate_note_tags
 uv run python manage.py generate_note_tags --limit 20
 uv run python manage.py generate_note_tags --note-id 123
+
+# Recalculate Rankings
+uv run python manage.py rebuild_rankings

@@ -261,8 +261,9 @@ const STYLES = `
   .pdf-skel { background: linear-gradient(90deg, hsl(var(--secondary)) 25%, hsl(var(--muted)) 50%, hsl(var(--secondary)) 75%); background-size: 200% 100%; animation: pdf-skel 1.4s linear infinite; }
   @keyframes pdf-skel { to { background-position: -200% 0; } }
 
+  
   .pdf-title {
-    background: linear-gradient(100deg, hsl(var(--foreground)) 55%, hsl(var(--primary)) 130%);
+    background: linear-gradient(100deg, var(--foreground) 55%, var(--primary) 130%);
     -webkit-background-clip: text;
     background-clip: text;
     color: transparent;
